@@ -1,0 +1,86 @@
+# GLES 3.0 status on the SGX545 (Clover Trail)
+# 2026-12-07, HP ElitePad 900 G1, kernel 7.3.4-elitepad, Debian 13 i386,
+# Mesa 26.2.5 + powervr_sgx. Every figure below was measured on the tablet;
+# each block names the run it comes from and its date. Nothing here is
+# extrapolated.
+
+## dEQP-GLES3 mustpass: 42,584 of the 42,864 cases (99.3 %)
+# Source: comment on PR #64 (upstream powervr_sgx), 2026-12-05.
+# Two columns, same binary and flags on both sides (hangabort,xfb,bigvary,npotcube),
+# pbuffer 256x256: `dev` + #64 alone, and `dev` + #64 with the series merged on top
+# (dev f164a394 + #196-#208 + #205 + #165 + the NPOT cube branch + #64, merged last).
+#
+#                         dev + #64      + integration
+#   Pass                    38,028          38,414
+#   Fail                     2,969           2,598
+#   NotSupported             1,422           1,423
+#   QualityWarning             161             145
+#
+# 397 cases go to Pass. By group: functional.texture.* 335 (specification 172,
+# format 57, mipmap 40, filtering 40, units 21, size 5), fbo.* 27, the ten groups
+# of earlier series 26, rasterization / polygon offset / depth-stencil clear 9.
+# shaders.* (18.6k cases), ubo.*, uniform_api.*, fragment_ops.* and negative_api
+# do not change at all.
+#
+# 11 go the other way:
+#   6 x texture.vertex.cube.filtering.nearest_mipmap_*_linear_*  -> #208 applying
+#        its ES 2.0 rule in ES 3.0; fixed in #208 (0a8fd9db) after this run.
+#   1 x fbo.color.texcube.rgb10_a2  Pass -> NotSupported, likely the cube-of-word-
+#        formats change (an RGB10_A2 cube stops being reported colour-renderable).
+#   4 x flaky (units.2_units.only_cube.5, mod_assign_{effect,result}.lowp_uvec4_vertex,
+#        units.4_units.only_2d_array.2: 0.0012 against a 0.001 threshold).
+
+## dEQP-GLES2 full mustpass: 17,165 cases
+# Source: same PR #64 comment, 2026-12-05, no flags, same integration.
+#   before  16,657 pass
+#   after   17,094 pass
+#   0 Pass -> Fail. The one NotSupported -> Fail is
+#   shaders.texture_functions.vertex.texturecubelod, which #64 exposes by turning
+#   vertex texture fetch on.
+
+## Not counted in the ES 3.0 totals
+#   263 x dEQP-GLES3.functional.shaders.builtin_functions.precision, ~11 s each
+#        (the other 884 in that group do not change).
+#   17  x texture.filtering.3d.*linear_mipmap_linear: dEQP's trilinear verifier
+#        takes 5-12 min per case when the image is wrong; the RGB565 ones were
+#        wrong because of the R/B swap that #216 fixes.
+
+## Multisample (2026-12-05)
+# 2x MSAA native through uAPI, KMD, winsys and Mesa. Same kernel module on both
+# sides of each comparison (kernel #7, 0 resets / 0 faults in the whole run).
+#
+#   fbo.msaa.*               70 cases  34P / 6F / 30NS  ->  34P / 6F / 30NS  (0 changes;
+#                            15 of the 2_samples.* cases run 2x natively instead of
+#                            being promoted to 4x)
+#   fbo.completeness.samples.*  13     12P / 1F         ->  11P / 1F / 1QW (rbo1_rbo2_rbo4:
+#                            ES 3.0 spec, 2x is no longer promoted to 4x)
+#   fbo.blit.*               610       379P / 186F / 45NS -> unchanged
+#   GLES2 fbo + fragment_ops 2,632     2534P / 7F / 91NS  -> unchanged
+#
+# 8x does not exist on this part: the Windows KMD (_SGXAddRenderTarget) accepts
+# only (1,1), (2,1) and (2,2), TE_AA has two bits and rt_flags is 32 bits = four
+# samples. GL_MAX_SAMPLES = 4 is what the hardware carries and what ES 3.0 asks.
+# The 6 remaining fails and 8 of the NotSupported are float / packed formats, which
+# belong to the formats series, not to multisampling.
+
+## Integration branch, 2026-12-07: integ-es3-1207b
+# dev 63e31638 + #64 merged + 6 commits of the format base (16-bit integer,
+# half-float and 32-bit float render targets, sRGB R8/RG8, no planar renderbuffer,
+# a planar render's twiddled chain) + the 45 pieces of the series = 69 commits.
+# Compiler suite 5/5, 109 tests; i386 build and module load clean.
+#
+# Smoke set (35 GLES3 cases, hangabort,xfb,bigvary,npotcube; 3 GLES2 luminance
+# cases): 32 Pass / 0 Fail / 0 NotSupported / 3 QualityWarning, and 3/3 Pass.
+# The 3 quality warnings are the same shadow.2d_array.linear_mipmap_linear cases
+# of the previous integration; case-for-case comparison against it shows 0 changes
+# on both lists.
+#
+# Full mustpass on this branch (dEQP-GLES3 and dEQP-GLES2), run of 2026-12-07:
+<!-- INTEG3B -->
+
+## What this file does not claim
+# - No ES 3.0 mustpass total for integ-es3-1207b yet (see the placeholder above).
+# - No Chromium or Firefox measurement on the ES 3.0 stack: the November figures
+#   were taken with MESA_GLES_VERSION_OVERRIDE=3.0 and have not been repeated.
+# - No performance figure for the ES 3.0 path; the benches in
+#   results/bench-2026-11-1*.txt were taken on the default (ES 2.0) path.
