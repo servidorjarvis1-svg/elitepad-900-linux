@@ -21,15 +21,31 @@ Everything here was tested on real hardware. Lab notes are in Spanish (`docs/`,
 | WiFi (Atheros AR6004, SDIO) | ✅ | patch 0006 (SDIO 1.8 V) + `firmware-atheros` |
 | eMMC 8-bit bus | ✅ 1.4-1.9× faster | patch 0007, `sdhci_acpi.ctv_emmc=1` |
 | Reboot | ✅ | patch 0003 (cold reset through the SCU IPC mailbox) |
-| GPU PowerVR SGX545 (`8086:08cf`) | ✅ GLES 2.0 | upstream: [#17 (kernel)](https://github.com/The1TrueJoe/powervr_sgx/pull/17) and [#18 (Mesa)](https://github.com/The1TrueJoe/powervr_sgx/pull/18) merged; towards GLES 3.0, open: [#19](https://github.com/The1TrueJoe/powervr_sgx/pull/19) (integer offsets for indirect uniform loads), [#20](https://github.com/The1TrueJoe/powervr_sgx/pull/20) (`gl_VertexID`), [#21](https://github.com/The1TrueJoe/powervr_sgx/pull/21) (vertex texture fetch, `SGX_DEBUG=vtf`), plus [#22](https://github.com/The1TrueJoe/powervr_sgx/pull/22), [#23](https://github.com/The1TrueJoe/powervr_sgx/pull/23) and [#24](https://github.com/The1TrueJoe/powervr_sgx/pull/24) (fixes); next, not yet a PR: branch [`wip/es3-xfb`](https://github.com/servidorjarvis1-svg/powervr_sgx/tree/wip/es3-xfb) (sRGB render targets, the ES 3.0 formats, 2D texture arrays and transform feedback: **with `SGX_DEBUG=glsl130,ubo,xfb` Mesa reports OpenGL ES 3.0 without any override**); the tablet runs branch [`tablet-dev-highmem`](https://github.com/servidorjarvis1-svg/powervr_sgx/tree/tablet-dev-highmem) |
+| GPU PowerVR SGX545 (`8086:08cf`) | ✅ GLES 2.0, ES 3.0 close | Upstream: Clover Trail in `dev` since [#17](https://github.com/The1TrueJoe/powervr_sgx/pull/17) (kernel) and [#18](https://github.com/The1TrueJoe/powervr_sgx/pull/18) (Mesa). dEQP-GLES2 mustpass **17,094 of 17,165**; dEQP-GLES3 **38,414 of 42,864** (2026-12-05). ES 3.0 by default is [#64](https://github.com/The1TrueJoe/powervr_sgx/pull/64), out of draft and under review, not merged. The tablet runs our integration branch `integ-es3-1207b` (`dev` + #64 + the format base + the 45 pieces of the series, local until pushed) |
 | GPU buffers in HIGHMEM | ✅ 1.4-1.7× faster, and lowmem stays free | patches 0008-0009 (`kernel/7.x/patches/lkml/`) + `powervr_sgx.highmem=1` |
 | Desktop | ✅ Xfce on X11, glamor on the SGX545 | `rootfs/desktop/` |
-| Accelerated browser | ✅ WebKitGTK 4.1 / GTK 3 (luakit, surf) | Chromium and Firefox need GLES 3.0 → software only by default; the gap is in [`docs/chromium-gles3-gap.md`](docs/chromium-gles3-gap.md) |
-| Chromium on the GPU (experimental) | ⚠️ runs | #19 + #20 + #21 + a local sRGB/D32F experiment, under `MESA_GLES_VERSION_OVERRIDE=3.0`: GPU process up, no shader failures, WebGL in hardware; CSS 13.2 FPS (software 8.3). Not for daily use yet: on `wip/es3-xfb` ES 3.0 no longer needs the override; Chromium on that stack is the next test |
+| Accelerated browser | ✅ WebKitGTK 4.1 / GTK 3 (luakit, surf) | Chromium and Firefox were measured to need GLES 3.0 ([`docs/chromium-gles3-gap.md`](docs/chromium-gles3-gap.md)); the stack reports it now, but neither browser has been re-measured on it |
+| Chromium on the GPU (experimental) | ⚠️ runs, not re-measured | November run: #19 + #20 + #21 + a local sRGB/D32F experiment, under `MESA_GLES_VERSION_OVERRIDE=3.0`: GPU process up, no shader failures, WebGL in hardware; CSS 13.2 FPS (software 8.3). ES 3.0 no longer needs the override on the current stack; Chromium on that stack is **not re-measured** |
 | Audio (Realtek RT5640 + Intel SST DSP) | ❌ in progress | codec answers on I2C-5 `0x1c`; DSP RAM not powered yet (`docs/audio-sst-cloverview.md`) |
 | Cameras (OV8830 / OV2720 via ISP2300) | ❌ | ISP firmware `shisp_css15.bin` is not in linux-firmware; mainline `atomisp` only covers ISP2400/2401 |
 | RTC | ❌ | no `/dev/rtc`; time comes from NTP |
 | Suspend / lid / deep C-states | ❌ | needs `idle=poll`; s2idle never resumes, with or without the GPU driver (`results/s2idle-*.txt`); lid handling disabled |
+
+### GPU driver upstream
+
+One piece per PR. 36 are merged; by theme:
+
+- Bring-up: kernel module [#17](https://github.com/The1TrueJoe/powervr_sgx/pull/17), Mesa side [#18](https://github.com/The1TrueJoe/powervr_sgx/pull/18).
+- ES 3.0 compiler and limits: [#19](https://github.com/The1TrueJoe/powervr_sgx/pull/19) integer offsets for indirect uniform loads, [#20](https://github.com/The1TrueJoe/powervr_sgx/pull/20) `gl_VertexID`, [#160](https://github.com/The1TrueJoe/powervr_sgx/pull/160) the 224 fragment uniform vectors, [#164](https://github.com/The1TrueJoe/powervr_sgx/pull/164) native integers in a 16-bit fragment program, [#217](https://github.com/The1TrueJoe/powervr_sgx/pull/217) `mul_high` in NIR.
+- Vertex texture fetch: [#21](https://github.com/The1TrueJoe/powervr_sgx/pull/21).
+- Formats and sRGB: [#23](https://github.com/The1TrueJoe/powervr_sgx/pull/23) LINEAR only for 8-bit RGBA/BGRA, [#30](https://github.com/The1TrueJoe/powervr_sgx/pull/30) imported 8- and 16-bit dma-buf planes, [#31](https://github.com/The1TrueJoe/powervr_sgx/pull/31) sRGB render targets, [#33](https://github.com/The1TrueJoe/powervr_sgx/pull/33) an imported plane's CPU maps start at its offset, [#44](https://github.com/The1TrueJoe/powervr_sgx/pull/44) the formats ES 3.0 asks for.
+- Texture arrays, cubes and volumes: [#34](https://github.com/The1TrueJoe/powervr_sgx/pull/34) `glGenerateMipmap` on a volume, [#35](https://github.com/The1TrueJoe/powervr_sgx/pull/35) a dependent mipmapped sample's LOD from `fdsx`/`fdsy`, [#45](https://github.com/The1TrueJoe/powervr_sgx/pull/45) mipmapped cube maps, [#59](https://github.com/The1TrueJoe/powervr_sgx/pull/59) `textureProj` and RGTC, [#60](https://github.com/The1TrueJoe/powervr_sgx/pull/60) a 2D sample on a cube's state, [#61](https://github.com/The1TrueJoe/powervr_sgx/pull/61) and [#161](https://github.com/The1TrueJoe/powervr_sgx/pull/161) 2D texture arrays.
+- Multisample: [#204](https://github.com/The1TrueJoe/powervr_sgx/pull/204) sample coverage, [#207](https://github.com/The1TrueJoe/powervr_sgx/pull/207) `GL_EXT_multisampled_render_to_texture`.
+- Occlusion queries: [#165](https://github.com/The1TrueJoe/powervr_sgx/pull/165), in the ISP's visibility counters.
+- Video decode: [#162](https://github.com/The1TrueJoe/powervr_sgx/pull/162), `msvdx.ko` and the `psb_video` port.
+- Fixes and driver hygiene: [#22](https://github.com/The1TrueJoe/powervr_sgx/pull/22), [#24](https://github.com/The1TrueJoe/powervr_sgx/pull/24), [#196](https://github.com/The1TrueJoe/powervr_sgx/pull/196), [#197](https://github.com/The1TrueJoe/powervr_sgx/pull/197), [#198](https://github.com/The1TrueJoe/powervr_sgx/pull/198), [#199](https://github.com/The1TrueJoe/powervr_sgx/pull/199), [#202](https://github.com/The1TrueJoe/powervr_sgx/pull/202), [#203](https://github.com/The1TrueJoe/powervr_sgx/pull/203), [#205](https://github.com/The1TrueJoe/powervr_sgx/pull/205), [#206](https://github.com/The1TrueJoe/powervr_sgx/pull/206), [#208](https://github.com/The1TrueJoe/powervr_sgx/pull/208), [#216](https://github.com/The1TrueJoe/powervr_sgx/pull/216).
+
+Open: [#200](https://github.com/The1TrueJoe/powervr_sgx/pull/200) the polygon offset's units as the vertex program's term, [#201](https://github.com/The1TrueJoe/powervr_sgx/pull/201) a separate depth and stencil renderbuffer becoming one Z24S8, [#215](https://github.com/The1TrueJoe/powervr_sgx/pull/215) a planar texture's LINEAR filter taking the LOD the shader works out, [#238](https://github.com/The1TrueJoe/powervr_sgx/pull/238) 16-bit integer, half-float and F32 render targets and sRGB R8/RG8, [#239](https://github.com/The1TrueJoe/powervr_sgx/pull/239) 2D array mip levels and the F32 planes of a 2D array and of a volume.
 
 ### Measured
 
@@ -41,22 +57,30 @@ Everything here was tested on real hardware. Lab notes are in Spanish (`docs/`,
   all right, 0 GPU page faults, 0 kernel oops. `luakit`: CSS 61.8, canvas 13.7,
   WebGL 14.2 FPS (was 8). All runs: `results/bench-2026-11-16.txt`; the scripts are
   in `gpu/bench/` (`sgx-try.sh` loads a driver build without installing it).
-- Vertex texture fetch (PR #21, `results/vtf-probe-and-chromium-2026-11-17.txt`): 16 vertex units,
-  `mesa/tests/sgx_vtf.c` all checks exact; glmark2 `terrain` runs (1 FPS, CPU-bound on
-  render-to-texture copies). Default path unchanged against dev (`results/bench-2026-11-17-vtf.txt`):
-  glmark2 70/70, uAPI 50/50, frame 100/100.
-- GLES 3.0 formats and arrays (`wip/es3-formats-arrays`, `results/es3-srgb-formats-arrays-2026-11-17.txt`):
-  probes `sgx_srgb` 13/13 (sRGB encode, every blend factor and equation in linear, MRT),
-  `sgx_es3fmt` all pass (texture LOD, D32F/D32F_S8, 32F/16F/11F11F10F/RGB9E5/RGB10A2 sampled
-  and filtered, R11F_G11F_B10F rendered, snorm), `sgx_texarray` 23/23; compiler gtest 77/77;
-  default path benches as dev. Of Mesa's ES 3.0 conditions only `EXT_transform_feedback`
-  is left. Two bugs on `dev` found on the way (sRGB shader filter, array `texelFetch`).
-- Transform feedback and ES 3.0 without the override (`wip/es3-xfb`, `results/es3-xfb-2026-11-18.txt`):
-  test H4 on hardware (a vertex program's `st` to memory: 60/60 vertices exact), then
-  `EXT_transform_feedback` behind `SGX_DEBUG=xfb`; probe `sgx_xfb` all pass (interleaved/separate,
-  strip/fan/line order, queries, pause/resume, rasterizer discard); `glxinfo` gives OpenGL ES 3.0
-  with `SGX_DEBUG=glsl130,ubo,xfb` and ES 2.0 without `xfb`. Default path benches as dev, dEQP-GLES2
-  shaders identical with varying packing on. A crash on `dev` with matrix attributes fixed in #24.
+- ES 3.0 pieces, November (`results/es3-srgb-formats-arrays-2026-11-17.txt`,
+  `results/es3-xfb-2026-11-18.txt`): sRGB probes 13/13, `sgx_es3fmt` all pass,
+  `sgx_texarray` 23/23, compiler gtest 77/77; test H4 on hardware (a vertex program's
+  `st` to memory: 60/60 vertices exact) and transform feedback on top of it, probe
+  `sgx_xfb` all pass, dEQP-GLES2 shaders identical. Those branches needed
+  `SGX_DEBUG=glsl130,ubo,xfb` for ES 3.0; that is history — #64 turns the ES 3.0 path
+  on by default (`glsl130` is only needed on plain `dev`, where #64 is not merged).
+- ES 3.0 conformance (2026-12-05, `results/es3-status-2026-12-07.txt`): dEQP-GLES3
+  mustpass, 42,584 of the 42,864 cases, **38,414 pass** against 38,028 for `dev` + #64
+  alone (fail 2,969 → 2,598, not supported 1,423, quality warnings 145); 397 cases
+  move to pass and 11 the other way — six are #208's ES 2.0 rule, fixed after the run,
+  one an RGB10_A2 cube that stops being colour-renderable, four flaky.
+  dEQP-GLES2 full mustpass: **17,094 of 17,165**, no pass→fail (16,657 before).
+- Multisample (2026-12-05): 2× MSAA native through uAPI, KMD, winsys and Mesa. 8× does
+  not exist here: the Windows KMD admits only 1×, 2×1 and 2×2, and four samples is what
+  the hardware carries, so `GL_MAX_SAMPLES = 4` is the answer. `fbo.msaa` 70 cases
+  unchanged (34 pass, 6 fail, 30 not supported), `completeness.samples` 11 pass + 1
+  quality warning (2× is no longer promoted to 4×), `fbo.blit` 610 and the GLES2
+  control of 2,632 cases unchanged.
+- Integration the tablet runs today (`integ-es3-1207b`, 2026-12-07): 69 commits on
+  `dev` (17 of #64, one merge, 6 of the format base, 45 pieces), compiler suite 5/5 and
+  109 tests, i386 build clean; smoke set 32 pass + 3 quality warnings on the GLES3 list
+  and 3/3 on the GLES2 one, no case changed against the previous integration. Full
+  mustpass on this branch (2026-12-07): <!-- INTEG3B -->
 - simpledrm vblank (former patch 0010): **withdrawn**. The "~1 FPS with vsync" was a measurement error: Xorg deliberately drops to 1 Hz while the panel is blanked by DPMS. A/B with the display forced on: `glxgears` with vsync ~60 FPS without the patch, 25-29 FPS with it. Kept for reference in `kernel/7.x/withdrawn/`.
 - Browser (WebKitGTK, 1280×740): CSS animation 57.7 FPS; canvas and WebGL ~7 FPS (still CPU copies).
 - eMMC: 23 MB/s → 32-44 MB/s raw with the 8-bit bus. Boot to desktop ~19 s.
@@ -93,8 +117,10 @@ docs/             lab notes: ACPI/DSDT, audio, boot, performance, desktop
 
 1. Kernel: download Linux 7.3.4, apply `kernel/7.x/patches/*`, run
    `kernel/7.x/config-elitepad-7.x.sh <tree>`, `make ARCH=i386 bzImage modules`.
-2. GPU: build `drm/powervr_sgx` and Mesa (`mesa/build.sh i386-x11`) from the
-   powervr_sgx fork, branch `clovertrail-v0.2`, and load the module with
+2. GPU: build `drm/powervr_sgx` and Mesa (`mesa/build.sh i386-x11`) from upstream
+   `dev` — Clover Trail is in `dev` since #17 — or from the integration branch the
+   tablet runs, `integ-es3-1207b`, where ES 3.0 is on by default; on plain `dev`
+   ES 3.0 still needs `SGX_DEBUG=glsl130` until #64 merges. Load the module with
    `highmem=1` on a kernel that has patches 0008-0009.
 3. initramfs: `boot/initramfs/build-initramfs.sh` (needs i386 busybox-static and
    dropbear unpacked from Debian `.deb`s; set `SSH_PUBKEY`).
