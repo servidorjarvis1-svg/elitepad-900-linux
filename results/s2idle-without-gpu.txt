@@ -4,5 +4,5 @@
 [   83.099497] PM: suspend entry (s2idle)
 [   83.125028] Filesystems sync: 0.025 seconds
 [   83.131547] Freezing user space processes
-Read from remote host 192.168.1.195: Connection reset by peer
+Read from remote host <tablet>: Connection reset by peer
 client_loop: send disconnect: Broken pipe

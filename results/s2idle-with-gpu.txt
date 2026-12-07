@@ -4,5 +4,5 @@
 [ 4117.357235] [drm] Initialized powervr_sgx 1.0.0 for 0000:00:02.0 on minor 1
 [ 4119.712926] PM: suspend entry (s2idle)
 [ 4119.790310] Filesystems sync: 0.077 seconds
-Read from remote host 192.168.1.195: Connection reset by peer
+Read from remote host <tablet>: Connection reset by peer
 client_loop: send disconnect: Broken pipe
