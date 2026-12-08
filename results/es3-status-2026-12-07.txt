@@ -76,10 +76,13 @@
 # on both lists.
 #
 # Full mustpass on this branch (dEQP-GLES3 and dEQP-GLES2), run of 2026-12-07:
-<!-- INTEG3B -->
+# Finished on 2026-12-08 as integ-es3-1207c, with a shader-precision fix on
+# top. The totals and the case changes are in
+# results/es3-status-2026-12-08.txt. This file stays as the 12-07 snapshot.
 
 ## What this file does not claim
-# - No ES 3.0 mustpass total for integ-es3-1207b yet (see the placeholder above).
+# - The mustpass of integ-es3-1207b / integ-es3-1207c is in
+#   results/es3-status-2026-12-08.txt, not in this snapshot.
 # - No Chromium or Firefox measurement on the ES 3.0 stack: the November figures
 #   were taken with MESA_GLES_VERSION_OVERRIDE=3.0 and have not been repeated.
 # - No performance figure for the ES 3.0 path; the benches in

@@ -1,0 +1,66 @@
+# GLES mustpass on the SGX545 (Clover Trail): the December integration
+# Run started on 2026-12-07 and finished on 2026-12-08, HP ElitePad 900 G1,
+# kernel 7.3.4-elitepad, Debian 13 i386, Mesa 26.2.5 + powervr_sgx. Both
+# sides were run on the tablet with the same binary and flags
+# (hangabort,xfb,bigvary,npotcube; pbuffer 256x256) and compared case by case.
+
+## dEQP-GLES3 mustpass: 42,864 cases
+# Base: integ-es3-1207b, HEAD 102e4c23, lib-integ3b
+#   (md5 fbead37c944a562cf11885096c196663).
+# Measured: integ-es3-1207c = integ-es3-1207b + c3cd8559 (shader precision)
+#   + cf941b42 (tests only), lib-mpfix6
+#   (md5 2af64d3ec48a09cde4791ca7cbd03ffd). The driver code in that tree is
+#   the same as the library that was measured.
+#
+#                              integ3b     integ3c
+#   Pass                        40,983      40,987
+#   Fail                         1,364       1,376
+#   NotSupported                   222         222
+#   QualityWarning                 291         275
+#   CompatibilityWarning             4           4
+#
+# 24 cases change, all in shader precision:
+#   6 Fail -> Pass
+#     dEQP-GLES3.functional.shaders.precision.float.mediump_{add,div,mul,sub}_vertex
+#     dEQP-GLES3.functional.shaders.precision.{int,uint}.mediump_mul_vertex
+#   2 Pass -> Fail
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.{length,sqrt}.lowp_vertex.vec3
+#  16 QualityWarning -> Fail
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.cos.lowp_vertex.vec3
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.exp.lowp_vertex.vec3
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.exp.mediump_vertex.vec2
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.exp2.lowp_vertex.vec3
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.exp2.mediump_vertex.vec2
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.inversesqrt.lowp_vertex.vec3
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.inversesqrt.mediump_vertex.scalar
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.inversesqrt.mediump_vertex.vec2
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.length.mediump_vertex.vec2
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.log2.lowp_vertex.vec3
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.log2.mediump_vertex.scalar
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.log2.mediump_vertex.vec2
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.mix.mediump_fragment.scalar
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.sin.lowp_vertex.vec3
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.sqrt.mediump_vertex.scalar
+#     dEQP-GLES3.functional.shaders.builtin_functions.precision.sqrt.mediump_vertex.vec2
+# No case entered or left the run.
+
+## dEQP-GLES2 full mustpass: 17,165 cases
+# Same two libraries, no flags.
+#   integ3b: 17,003 Pass / 51 Fail / 107 NotSupported / 3 QualityWarning
+#            / 1 CompatibilityWarning
+#   integ3c: the same totals; 0 cases changed.
+
+## After this run
+# The worse cases come from c3cd8559's precision path. A later local fix
+# (e8b1fdbe, lib 15e3bba1f158) puts the five deterministic regressions back
+# where integ3b had them and keeps the six gains: in a repeated 23-case set
+# it is 0 Pass->Fail and 0 QualityWarning->Fail over ten runs. A wider
+# 1,147-case set has 0 Pass->Fail and nine Fail->QualityWarning; its one
+# QualityWarning->Fail in mix.lowp_fragment.vec2 did not reproduce in 26
+# alternating runs. Neither that fix nor integ-es3-1207c is upstream yet.
+
+## What this file does not claim
+# - No Chromium or Firefox run on the ES 3.0 path.
+# - No performance figure for the ES 3.0 path: the benches in
+#   results/bench-2026-11-1*.txt were taken on the default path.
+# - No claim that integ-es3-1207c is conformant: 1,376 cases still fail.
