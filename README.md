@@ -21,7 +21,7 @@ Everything here was tested on real hardware. Lab notes are in Spanish (`docs/`,
 | WiFi (Atheros AR6004, SDIO) | ✅ | patch 0006 (SDIO 1.8 V) + `firmware-atheros` |
 | eMMC 8-bit bus | ✅ 1.4-1.9× faster | patch 0007, `sdhci_acpi.ctv_emmc=1` |
 | Reboot | ✅ | patch 0003 (cold reset through the SCU IPC mailbox) |
-| GPU PowerVR SGX545 (`8086:08cf`) | ✅ GLES 2.0, ES 3.0 close | Upstream: Clover Trail in `dev` since [#17](https://github.com/The1TrueJoe/powervr_sgx/pull/17) (kernel) and [#18](https://github.com/The1TrueJoe/powervr_sgx/pull/18) (Mesa). dEQP-GLES2 mustpass **17,094 of 17,165**; dEQP-GLES3 **38,414 of 42,864** (2026-12-05). ES 3.0 by default is [#64](https://github.com/The1TrueJoe/powervr_sgx/pull/64), out of draft and under review, not merged. The tablet runs our integration branch `integ-es3-1207b` (`dev` + #64 + the format base + the 45 pieces of the series, local until pushed) |
+| GPU PowerVR SGX545 (`8086:08cf`) | ✅ GLES 2.0 and ES 3.0 | Clover Trail is in upstream `dev` since [#17](https://github.com/The1TrueJoe/powervr_sgx/pull/17) (kernel) and [#18](https://github.com/The1TrueJoe/powervr_sgx/pull/18) (Mesa), and ES 3.0 has been on by default there since [#64](https://github.com/The1TrueJoe/powervr_sgx/pull/64) (8 December). On the tablet's integration, dEQP-GLES3 mustpass is **40,987 of 42,864 pass** and dEQP-GLES2 **17,003 of 17,165** (2026-12-08, [`results/es3-status-2026-12-08.txt`](results/es3-status-2026-12-08.txt)). The tablet runs `integ-es3-1207c`, which adds a shader-precision fix to `integ-es3-1207b`; it is still local |
 | GPU buffers in HIGHMEM | ✅ 1.4-1.7× faster, and lowmem stays free | patches 0008-0009 (`kernel/7.x/patches/lkml/`) + `powervr_sgx.highmem=1` |
 | Desktop | ✅ Xfce on X11, glamor on the SGX545 | `rootfs/desktop/` |
 | Accelerated browser | ✅ WebKitGTK 4.1 / GTK 3 (luakit, surf) | Chromium and Firefox were measured to need GLES 3.0 ([`docs/chromium-gles3-gap.md`](docs/chromium-gles3-gap.md)); the stack reports it now, but neither browser has been re-measured on it |
@@ -33,19 +33,19 @@ Everything here was tested on real hardware. Lab notes are in Spanish (`docs/`,
 
 ### GPU driver upstream
 
-One piece per PR. 36 are merged; by theme:
+One piece per PR. 40 of ours are merged; by theme:
 
 - Bring-up: kernel module [#17](https://github.com/The1TrueJoe/powervr_sgx/pull/17), Mesa side [#18](https://github.com/The1TrueJoe/powervr_sgx/pull/18).
 - ES 3.0 compiler and limits: [#19](https://github.com/The1TrueJoe/powervr_sgx/pull/19) integer offsets for indirect uniform loads, [#20](https://github.com/The1TrueJoe/powervr_sgx/pull/20) `gl_VertexID`, [#160](https://github.com/The1TrueJoe/powervr_sgx/pull/160) the 224 fragment uniform vectors, [#164](https://github.com/The1TrueJoe/powervr_sgx/pull/164) native integers in a 16-bit fragment program, [#217](https://github.com/The1TrueJoe/powervr_sgx/pull/217) `mul_high` in NIR.
 - Vertex texture fetch: [#21](https://github.com/The1TrueJoe/powervr_sgx/pull/21).
-- Formats and sRGB: [#23](https://github.com/The1TrueJoe/powervr_sgx/pull/23) LINEAR only for 8-bit RGBA/BGRA, [#30](https://github.com/The1TrueJoe/powervr_sgx/pull/30) imported 8- and 16-bit dma-buf planes, [#31](https://github.com/The1TrueJoe/powervr_sgx/pull/31) sRGB render targets, [#33](https://github.com/The1TrueJoe/powervr_sgx/pull/33) an imported plane's CPU maps start at its offset, [#44](https://github.com/The1TrueJoe/powervr_sgx/pull/44) the formats ES 3.0 asks for.
+- Formats and sRGB: [#23](https://github.com/The1TrueJoe/powervr_sgx/pull/23) LINEAR only for 8-bit RGBA/BGRA, [#30](https://github.com/The1TrueJoe/powervr_sgx/pull/30) imported 8- and 16-bit dma-buf planes, [#31](https://github.com/The1TrueJoe/powervr_sgx/pull/31) sRGB render targets, [#33](https://github.com/The1TrueJoe/powervr_sgx/pull/33) an imported plane's CPU maps start at its offset, [#44](https://github.com/The1TrueJoe/powervr_sgx/pull/44) the formats ES 3.0 asks for, [#239](https://github.com/The1TrueJoe/powervr_sgx/pull/239) 2D array mip levels and the F32 planes of a 2D array and a volume.
 - Texture arrays, cubes and volumes: [#34](https://github.com/The1TrueJoe/powervr_sgx/pull/34) `glGenerateMipmap` on a volume, [#35](https://github.com/The1TrueJoe/powervr_sgx/pull/35) a dependent mipmapped sample's LOD from `fdsx`/`fdsy`, [#45](https://github.com/The1TrueJoe/powervr_sgx/pull/45) mipmapped cube maps, [#59](https://github.com/The1TrueJoe/powervr_sgx/pull/59) `textureProj` and RGTC, [#60](https://github.com/The1TrueJoe/powervr_sgx/pull/60) a 2D sample on a cube's state, [#61](https://github.com/The1TrueJoe/powervr_sgx/pull/61) and [#161](https://github.com/The1TrueJoe/powervr_sgx/pull/161) 2D texture arrays.
-- Multisample: [#204](https://github.com/The1TrueJoe/powervr_sgx/pull/204) sample coverage, [#207](https://github.com/The1TrueJoe/powervr_sgx/pull/207) `GL_EXT_multisampled_render_to_texture`.
+- Filtering and multisample: [#215](https://github.com/The1TrueJoe/powervr_sgx/pull/215) a planar texture's LINEAR filter taking the LOD the shader works out, [#204](https://github.com/The1TrueJoe/powervr_sgx/pull/204) sample coverage, [#207](https://github.com/The1TrueJoe/powervr_sgx/pull/207) `GL_EXT_multisampled_render_to_texture`.
 - Occlusion queries: [#165](https://github.com/The1TrueJoe/powervr_sgx/pull/165), in the ISP's visibility counters.
 - Video decode: [#162](https://github.com/The1TrueJoe/powervr_sgx/pull/162), `msvdx.ko` and the `psb_video` port.
-- Fixes and driver hygiene: [#22](https://github.com/The1TrueJoe/powervr_sgx/pull/22), [#24](https://github.com/The1TrueJoe/powervr_sgx/pull/24), [#196](https://github.com/The1TrueJoe/powervr_sgx/pull/196), [#197](https://github.com/The1TrueJoe/powervr_sgx/pull/197), [#198](https://github.com/The1TrueJoe/powervr_sgx/pull/198), [#199](https://github.com/The1TrueJoe/powervr_sgx/pull/199), [#202](https://github.com/The1TrueJoe/powervr_sgx/pull/202), [#203](https://github.com/The1TrueJoe/powervr_sgx/pull/203), [#205](https://github.com/The1TrueJoe/powervr_sgx/pull/205), [#206](https://github.com/The1TrueJoe/powervr_sgx/pull/206), [#208](https://github.com/The1TrueJoe/powervr_sgx/pull/208), [#216](https://github.com/The1TrueJoe/powervr_sgx/pull/216).
+- Fixes and driver hygiene: [#22](https://github.com/The1TrueJoe/powervr_sgx/pull/22), [#24](https://github.com/The1TrueJoe/powervr_sgx/pull/24), [#196](https://github.com/The1TrueJoe/powervr_sgx/pull/196), [#197](https://github.com/The1TrueJoe/powervr_sgx/pull/197), [#198](https://github.com/The1TrueJoe/powervr_sgx/pull/198), [#199](https://github.com/The1TrueJoe/powervr_sgx/pull/199), [#200](https://github.com/The1TrueJoe/powervr_sgx/pull/200) the polygon offset's units, [#201](https://github.com/The1TrueJoe/powervr_sgx/pull/201) a combined depth/stencil renderbuffer, [#202](https://github.com/The1TrueJoe/powervr_sgx/pull/202), [#203](https://github.com/The1TrueJoe/powervr_sgx/pull/203), [#205](https://github.com/The1TrueJoe/powervr_sgx/pull/205), [#206](https://github.com/The1TrueJoe/powervr_sgx/pull/206), [#208](https://github.com/The1TrueJoe/powervr_sgx/pull/208), [#216](https://github.com/The1TrueJoe/powervr_sgx/pull/216).
 
-Open: [#200](https://github.com/The1TrueJoe/powervr_sgx/pull/200) the polygon offset's units as the vertex program's term, [#201](https://github.com/The1TrueJoe/powervr_sgx/pull/201) a separate depth and stencil renderbuffer becoming one Z24S8, [#215](https://github.com/The1TrueJoe/powervr_sgx/pull/215) a planar texture's LINEAR filter taking the LOD the shader works out, [#238](https://github.com/The1TrueJoe/powervr_sgx/pull/238) 16-bit integer, half-float and F32 render targets and sRGB R8/RG8, [#239](https://github.com/The1TrueJoe/powervr_sgx/pull/239) 2D array mip levels and the F32 planes of a 2D array and of a volume.
+ES 3.0 on by default came from Joe's [#64](https://github.com/The1TrueJoe/powervr_sgx/pull/64), merged on 8 December; plain `dev` needs no override for it now. Of our remaining PRs, [#261](https://github.com/The1TrueJoe/powervr_sgx/pull/261) (sRGB LINEAR taps in the shader) is open and [#238](https://github.com/The1TrueJoe/powervr_sgx/pull/238) was closed after Joe took its sRGB R8/RG8 part as [#253](https://github.com/The1TrueJoe/powervr_sgx/pull/253) and covered the other formats himself. The shader-precision fix on the integration branch is still local, as are the later pieces not yet proposed upstream.
 
 ### Measured
 
@@ -62,8 +62,8 @@ Open: [#200](https://github.com/The1TrueJoe/powervr_sgx/pull/200) the polygon of
   `sgx_texarray` 23/23, compiler gtest 77/77; test H4 on hardware (a vertex program's
   `st` to memory: 60/60 vertices exact) and transform feedback on top of it, probe
   `sgx_xfb` all pass, dEQP-GLES2 shaders identical. Those branches needed
-  `SGX_DEBUG=glsl130,ubo,xfb` for ES 3.0; that is history — #64 turns the ES 3.0 path
-  on by default (`glsl130` is only needed on plain `dev`, where #64 is not merged).
+  `SGX_DEBUG=glsl130,ubo,xfb` for ES 3.0; that is history. #64 merged on
+  8 December and plain `dev` now reports ES 3.0 with no override.
 - ES 3.0 conformance (2026-12-05, `results/es3-status-2026-12-07.txt`): dEQP-GLES3
   mustpass, 42,584 of the 42,864 cases, **38,414 pass** against 38,028 for `dev` + #64
   alone (fail 2,969 → 2,598, not supported 1,423, quality warnings 145); 397 cases
@@ -76,11 +76,17 @@ Open: [#200](https://github.com/The1TrueJoe/powervr_sgx/pull/200) the polygon of
   unchanged (34 pass, 6 fail, 30 not supported), `completeness.samples` 11 pass + 1
   quality warning (2× is no longer promoted to 4×), `fbo.blit` 610 and the GLES2
   control of 2,632 cases unchanged.
-- Integration the tablet runs today (`integ-es3-1207b`, 2026-12-07): 69 commits on
-  `dev` (17 of #64, one merge, 6 of the format base, 45 pieces), compiler suite 5/5 and
-  109 tests, i386 build clean; smoke set 32 pass + 3 quality warnings on the GLES3 list
-  and 3/3 on the GLES2 one, no case changed against the previous integration. Full
-  mustpass on this branch (2026-12-07): <!-- INTEG3B -->
+- Integration the tablet runs today (`integ-es3-1207c`, 2026-12-08): `integ-es3-1207b`
+  (2026-12-07: 69 commits on `dev` — 17 of #64, one merge, 6 of the format base,
+  45 pieces — compiler suite 5/5 and 109 tests, i386 build clean, smoke set 32 pass
+  + 3 quality warnings on GLES3 and 3/3 on GLES2) plus c3cd8559 (shader precision)
+  and cf941b42 (tests only); compiler suite 5/5 and 109/109. Full mustpass on
+  this branch, 2026-12-08: **40,987 of 42,864** GLES3 cases pass (1,376 fail,
+  222 not supported, 275 quality warnings), and **17,003 of 17,165** GLES2 cases
+  pass (51 fail, 107 not supported, 3 quality warnings). GLES2 is unchanged
+  case for case; GLES3 has 24 changes, all in shader precision: six fail→pass,
+  two pass→fail and sixteen quality-warning→fail. The run and its cases are in
+  [`results/es3-status-2026-12-08.txt`](results/es3-status-2026-12-08.txt).
 - simpledrm vblank (former patch 0010): **withdrawn**. The "~1 FPS with vsync" was a measurement error: Xorg deliberately drops to 1 Hz while the panel is blanked by DPMS. A/B with the display forced on: `glxgears` with vsync ~60 FPS without the patch, 25-29 FPS with it. Kept for reference in `kernel/7.x/withdrawn/`.
 - Browser (WebKitGTK, 1280×740): CSS animation 57.7 FPS; canvas and WebGL ~7 FPS (still CPU copies).
 - eMMC: 23 MB/s → 32-44 MB/s raw with the 8-bit bus. Boot to desktop ~19 s.
@@ -118,10 +124,10 @@ docs/             lab notes: ACPI/DSDT, audio, boot, performance, desktop
 1. Kernel: download Linux 7.3.4, apply `kernel/7.x/patches/*`, run
    `kernel/7.x/config-elitepad-7.x.sh <tree>`, `make ARCH=i386 bzImage modules`.
 2. GPU: build `drm/powervr_sgx` and Mesa (`mesa/build.sh i386-x11`) from upstream
-   `dev` — Clover Trail is in `dev` since #17 — or from the integration branch the
-   tablet runs, `integ-es3-1207b`, where ES 3.0 is on by default; on plain `dev`
-   ES 3.0 still needs `SGX_DEBUG=glsl130` until #64 merges. Load the module with
-   `highmem=1` on a kernel that has patches 0008-0009.
+   `dev` — Clover Trail is in it since #17 and ES 3.0 is on by default since #64 —
+   or from the tablet's integration branch, `integ-es3-1207c`. Neither needs an
+   `SGX_DEBUG` override. Load the module with `highmem=1` on a kernel that has
+   patches 0008-0009.
 3. initramfs: `boot/initramfs/build-initramfs.sh` (needs i386 busybox-static and
    dropbear unpacked from Debian `.deb`s; set `SSH_PUBKEY`).
 4. Root fs: `rootfs/build-rootfs.sh` then `rootfs/customize.sh`, then
