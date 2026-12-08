@@ -70,12 +70,12 @@ ES 3.0 on by default came from Joe's [#64](https://github.com/The1TrueJoe/powerv
   move to pass and 11 the other way — six are #208's ES 2.0 rule, fixed after the run,
   one an RGB10_A2 cube that stops being colour-renderable, four flaky.
   dEQP-GLES2 full mustpass: **17,094 of 17,165**, no pass→fail (16,657 before).
-- Multisample (2026-12-05): 2× MSAA native through uAPI, KMD, winsys and Mesa. 8× does
-  not exist here: the Windows KMD admits only 1×, 2×1 and 2×2, and four samples is what
-  the hardware carries, so `GL_MAX_SAMPLES = 4` is the answer. `fbo.msaa` 70 cases
-  unchanged (34 pass, 6 fail, 30 not supported), `completeness.samples` 11 pass + 1
-  quality warning (2× is no longer promoted to 4×), `fbo.blit` 610 and the GLES2
-  control of 2,632 cases unchanged.
+- Multisample: `GL_MAX_SAMPLES = 4`; the Windows KMD admits only 1×, 2×1 and 2×2,
+  so 8× does not exist on this GPU. A local native 2× path (uAPI, KMD, winsys and
+  Mesa) was measured on 2026-12-08 against `dev`: `fbo.msaa` 70 cases unchanged
+  (34 pass, 36 not supported), `completeness.samples` one pass becomes a quality
+  warning, GLES2 `fbo` 709 unchanged. No case gains from it yet, so it is not
+  proposed upstream.
 - Integration the tablet runs today (`integ-es3-1207c`, 2026-12-08): `integ-es3-1207b`
   (2026-12-07: 69 commits on `dev` — 17 of #64, one merge, 6 of the format base,
   45 pieces — compiler suite 5/5 and 109 tests, i386 build clean, smoke set 32 pass
@@ -124,10 +124,9 @@ docs/             lab notes: ACPI/DSDT, audio, boot, performance, desktop
 1. Kernel: download Linux 7.3.4, apply `kernel/7.x/patches/*`, run
    `kernel/7.x/config-elitepad-7.x.sh <tree>`, `make ARCH=i386 bzImage modules`.
 2. GPU: build `drm/powervr_sgx` and Mesa (`mesa/build.sh i386-x11`) from upstream
-   `dev` — Clover Trail is in it since #17 and ES 3.0 is on by default since #64 —
-   or from the tablet's integration branch, `integ-es3-1207c`. Neither needs an
-   `SGX_DEBUG` override. Load the module with `highmem=1` on a kernel that has
-   patches 0008-0009.
+   `dev` — Clover Trail is in it since #17 and ES 3.0 is on by default since #64,
+   with no `SGX_DEBUG` override. Load the module with `highmem=1` on a kernel
+   that has patches 0008-0009.
 3. initramfs: `boot/initramfs/build-initramfs.sh` (needs i386 busybox-static and
    dropbear unpacked from Debian `.deb`s; set `SSH_PUBKEY`).
 4. Root fs: `rootfs/build-rootfs.sh` then `rootfs/customize.sh`, then
