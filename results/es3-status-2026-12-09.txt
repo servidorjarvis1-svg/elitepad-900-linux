@@ -1,0 +1,68 @@
+# GLES mustpass on the SGX545 (Clover Trail): the assembled series
+# Run finished on 2026-12-09, HP ElitePad 900 G1, kernel 7.3.4-elitepad,
+# Debian 13 i386, Mesa 26.2.5 + powervr_sgx. Both sides ran on the tablet with
+# the same binary and flags, and were compared case by case (24 chunks
+# compared: 16 GLES3 and 8 GLES2 per side).
+
+## dEQP-GLES3 mustpass: 42,864 cases
+# Base: the driver tree the series was assembled on (1a5937ae).
+# Series: the same tree with every GPU change of ours on top (b8ce6970).
+#
+#                        base      series
+#   Pass                40,834      41,750
+#   Fail                 1,472         725
+#   NotSupported           402         137
+#   QualityWarning         152         248
+#   CompatibilityWarning     4           4
+#
+# 1,020 cases change between the two sides.
+#
+# 655 Fail -> Pass
+#   380  texture.wrap: ASTC, EAC, ETC2 and the sRGB modes
+#   123  shaders.texture_functions: textureGrad, textureLod, textureOffset,
+#        textureProj and their offset variants
+#    70  shaders.derivate on a texture (dfdx, dfdy, fwidth)
+#    23  texture.specification (teximage/texsubimage depth, PBO, RGB565)
+#    15  texture.filtering
+#    15  texture.format (EAC, RGB565)
+#    12  texture.shadow (the nearest compares)
+#     7  texture.units
+#     6  transform_feedback
+#     2  fbo.completeness
+#     2  shaders.builtin_functions.precision: matrixcompmult, lowp and
+#        mediump fragment mat4x3
+#
+# 265 NotSupported -> Pass
+#   162  transform_feedback.array
+#    72  transform_feedback.basic_types
+#    12  transform_feedback.random_full_array_capture
+#    19  fbo: blit 7, render 6, color 5, invalidate 1 (RGB565 as a render
+#        target and as a blit destination)
+#
+# 96 Fail -> QualityWarning
+#    92  texture.shadow: the linear and linear_mipmap compares, which now
+#        report a quality warning instead of failing
+#     4  shaders.builtin_functions.precision: floor and trunc, lowp and
+#        mediump vertex scalar
+#
+# 4 Pass -> Fail
+#    shaders.precision.uint.lowp_sub_vertex
+#    shaders.precision.uint.mediump_sub_vertex
+#    shaders.builtin_functions.pack_unpack.unpackhalf2x16_vertex
+#    shaders.matrix.mul.dynamic.lowp_mat3_mat4x3_vertex
+#  The first three came from an earlier version of the integer varying
+#  change (#304): its NaN guard decided by output type, not by where the
+#  value came from. They reproduced 5/5 with that change alone and 0/5 on
+#  the base, and the version submitted as #304 fixes them. The fourth also
+#  fails 5/5 on the base, so it is not a regression of the series.
+
+## dEQP-GLES2 full mustpass: 17,165 cases
+#   base and series, the same totals both ways:
+#   17,005 Pass / 49 Fail / 107 NotSupported / 3 QualityWarning
+#   / 1 CompatibilityWarning. No case changes.
+
+## What this file does not claim
+# - No Chromium or Firefox run on the ES 3.0 path.
+# - No performance figure for the ES 3.0 path: the benches in
+#   results/bench-2026-11-1*.txt were taken on the default path.
+# - No claim that the series is conformant: 725 cases still fail.

@@ -39,6 +39,12 @@ tocar — y qué **no** hace falta tocar.
   (glxinfo: ES 2.0 sin `xfb`, ES 3.0 con él). Detalle: `results/es3-xfb-2026-11-18.txt`.
 - Falta: probar Chromium 150 sobre esa pila sin el override, dEQP-GLES3, mipmaps en texturas
   float (hoy planos F32 de un nivel) y que la copia de lo capturado no espere a la GPU.
+- **Actualización 2026-12-11.** El hueco que describe este documento ya no está en el
+  driver: la pila da `OpenGL ES 3.0 Mesa 26.2.5` sin `MESA_GLES_VERSION_OVERRIDE` desde
+  el PR #64 (8 de diciembre) y el resto de nuestra serie entró en `dev` entre el 9 y el
+  10; no queda ninguna PR abierta. Lo que sigue igual es la medida de los navegadores:
+  **ni Chromium ni Firefox se han vuelto a medir sobre ES 3.0**, así que el 13,2 FPS de
+  arriba es una cifra de noviembre, con el override y sin revalidar.
 
 ## 1. Resumen en cinco frases
 
