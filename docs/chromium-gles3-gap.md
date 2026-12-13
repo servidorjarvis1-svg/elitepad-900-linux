@@ -50,8 +50,8 @@ tocar — y qué **no** hace falta tocar.
 
 Ya hay medida sobre la pila instalada (`/usr/local/lib/sgx`, md5 `63014d77…`, internal-1212),
 sin `MESA_GLES_VERSION_OVERRIDE`, sin `SGX_DEBUG`, sin `LD_LIBRARY_PATH`, en una sola sesión
-bajo `flock /root/.bench.lock` en la sesión X de lightdm. Detalle y crudos en
-`~/work-1213-navegadores/INFORME.md`.
+sin otro trabajo de GPU en marcha, en la sesión X de lightdm. Cifras en
+`results/browsers-2026-12-13.txt`.
 
 - `chrome://gpu` (no headless) da `GL_VERSION: OpenGL ES 3.0 (ANGLE 2.1…)` y
   `GL_RENDERER: ANGLE (Mesa, PowerVR SGX545 (ISP counters), OpenGL ES 3.0 Mesa 26.2.5)`,
@@ -60,7 +60,8 @@ bajo `flock /root/.bench.lock` en la sesión X de lightdm. Detalle y crudos en
   cerrada del lado del driver: ANGLE ya no necesita el override.**
 - CSS 3 repeticiones: **14,1 FPS** sin flag de ANGLE, **14,0 FPS** con `--use-angle=gles`
   (noviembre: 13,2 con override; software: 8,5 hoy frente a 8,3 entonces). WebGL1 13,4/13,5,
-  WebGL2 13,4/13,3, canvas 12,4/12,7. Scroll de una página local pesada: **0,8 FPS** en ambos.
+  WebGL2 13,4/13,3, canvas 12,4/12,7. Scroll de una página local pesada: **0,8 FPS** en ambos, y 0,9 por software: la GPU no es
+  lo que lo limita (sin perfilar todavía). Canvas 2D va más rápido por software (21,9).
 - Firefox 153 ESR: WebGL1 6,0 FPS y WebGL2 6,3 FPS con renderer `PowerVR SGX 540, or similar`;
   CSS 10,5 (23,7/2,7/10,5, muy variable), scroll 0,5. `about:support` no entregó los valores de
   WebRender/composición por portapapeles: queda sin verificar.
@@ -73,10 +74,10 @@ bajo `flock /root/.bench.lock` en la sesión X de lightdm. Detalle y crudos en
   el fichero o el directorio (2)`, `Failed to get fd for plane.: …` y
   `GetVSyncParametersIfAvailable() failed for 1/2/3 times!`. En default, además,
   `ANGLE Display::initialize error 12289: Could not create a backing OpenGL context` antes de
-  caer al backend ES. Sin page faults ni resets en la ventana de medida (los tres faults del
-  05:56 son de `cpf-probe6.service`, ajenos).
-- Bloqueantes para uso diario, por impacto: scroll pesado (workaround literal `msaa_is_slow` y
-  familias dEQP F2/#11 y MSAA/FBO/#33); sombras (familia #1 *Shadow cube* 108 casos, F01/F02/F04/F03);
+  caer al backend ES. Sin page faults ni resets en la ventana de medida (los tres faults de las
+  05:56 son de otra prueba, anterior).
+- Bloqueantes para uso diario, por impacto: scroll pesado (igual por software: causa
+  sin medir); sombras (familia #1 *Shadow cube* 108 casos, F01/F02/F04/F03);
   texturas float/sRGB/enteros (#3, #9, #10, #12, #16); precisión de builtins (#2, #4, #21, #25, #37);
   `GL_KHR_blend_equation_advanced` deshabilitado (literal *«Disable KHR_blend_equation_advanced
   until cc shaders are updated»*, familia #24/F7); codificación de vídeo deshabilitada.
