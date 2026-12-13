@@ -1,0 +1,59 @@
+# GLES mustpass on the SGX545 (Clover Trail): upstream dev plus our two open PRs
+# Run finished on 2026-12-13 01:04, HP ElitePad 900 G1, kernel 7.3.4-elitepad,
+# Debian 13 i386, Mesa 26.2.5 + powervr_sgx. Both sides ran on the tablet with
+# the same dEQP binaries and flags (SGX_DEBUG=hangabort, pbuffer 256x256,
+# rgba8888d24s8ms0) and were compared case by case (24 chunks: 16 GLES3, 8 GLES2).
+#
+# A: upstream dev b2e7c68c as it is (libgallium md5 6424fe785112).
+# B: the same tree with
+#      af9d2104  sgx: a vertex shader's gradient sample takes its LOD   (PR #332, open)
+#      f40423a0  sgx: narrow a packed slot of lowp/mediump varyings ... (PR #333, open)
+#      4116e19d  GPU buffers in HIGHMEM (kernel side, patches 0008-0009)
+#    libgallium md5 63014d775cc4, module f11f0d3a, microkernel features 0x12 (VIS_RESULTS).
+#    This is the stack installed as the system GL on the tablet since 2026-12-12.
+# Note: A was run one boot earlier, with module 251c5ff6. B changed no case for the
+# worse, so nothing had to be re-run to separate module from library.
+
+## dEQP-GLES3 mustpass: 42,864 cases
+#                           A         B
+#   Pass                41,830    41,866
+#   Fail                   615       591
+#   NotSupported           167       155
+#   QualityWarning         248       248
+#   CompatibilityWarning     4         4
+
+## dEQP-GLES2 mustpass: 17,165 cases
+#                           A         B
+#   Pass                17,046    17,046
+#   Fail                     8         8
+#   NotSupported           107       107
+#   QualityWarning           3         3
+#   CompatibilityWarning     1         1
+
+## Transitions A -> B (60,029 cases)
+#   Fail -> Pass            24   texture_functions.texture{grad,gradoffset,projgrad,projgradoffset}.*_vertex (#332)
+#   NotSupported -> Pass    12   transform_feedback.array.interleaved.{lines,points,triangles}.{lowp,mediump}_{i,u}vec3 (#333)
+#   Pass -> anything else    0
+#   QualityWarning -> Fail   0
+#   NotSupported -> Fail     0
+
+## What is left on B, by cause (GLES3)
+# 969 of the 1,034 non-Pass cases on A were grouped into 42 families by the message
+# in the .qpa and the code path that produces it (the other 65 are covered by the
+# PRs above or by pieces in progress). Largest families:
+#   108  texture.shadow.cube.*: the depth cube is read wrong before the compare
+#    81  16/32-bit integer formats in 3D and 2D-array textures
+#    60  texture.shadow 2D: EQUAL/NOT_EQUAL on the exact boundary
+#    60  texture.shadow 2D: ordered compares near the boundary without mipmaps
+#    48  texture.shadow with LINEAR_MIPMAP_*: the level the PCF reads
+#    47  sRGB filtering
+#    44  floor/trunc precision (fsubflr)
+#    44  float word formats in 3D and 2D-array textures
+#    42  fbo.msaa 2x and 8x: only 4x is exposed
+#    40  exp/exp2/pow/sinh/tanh return exactly 1.0 or 0.0 near 1
+# Of the 119 GLES2 non-Pass cases: 91 are fbo.render combinations with separate
+# DEPTH_COMPONENT16 and STENCIL_INDEX8 attachments (reported unsupported, which
+# ES 2.0 allows), 16 are multisample cases that need a multisampled config the
+# run does not request (ms0), 8 are texture.filtering.cube *_npot failures (fixed
+# by a piece in review: 8 Fail -> Pass, nothing worse), 3 are interpolation
+# QualityWarnings and 1 is the flush_finish timing warning.

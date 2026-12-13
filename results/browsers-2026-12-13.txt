@@ -1,0 +1,34 @@
+# Chromium and Firefox on the SGX545 with native OpenGL ES 3.0 (no override)
+# Measured 2026-12-13, HP ElitePad 900 G1, the system stack of
+# results/es3-status-2026-12-12.txt (libgallium md5 63014d775cc4). Real X session
+# (lightdm, DISPLAY=:0, panel on), one session holding the bench lock, no other
+# GPU job running. Median of 3 runs, frames per second.
+# Chromium 150 (/usr/lib/chromium/chromium; the Debian wrapper /usr/bin/chromium
+# was adding --disable-gpu through /etc/chromium.d/elitepad, removed afterwards).
+
+## chrome://gpu (default flags)
+# GL_RENDERER  ANGLE (Mesa, PowerVR SGX545 (ISP counters), OpenGL ES 3.0 Mesa 26.2.5)
+# GL_VERSION   OpenGL ES 3.0 (ANGLE 2.1)
+# GL implementation parts (gl=egl-angle,angle=opengles)
+# Canvas, compositing, rasterization, WebGL, WebGL2: hardware accelerated.
+# Disabled extensions: GL_KHR_blend_equation_advanced(_coherent) (not in the driver).
+# GPU process crash count: 0
+
+## FPS                       GPU (default)  GPU (--use-angle=gles)  software (--disable-gpu)
+# Chromium CSS animation         14.1           14.0                     8.5
+# Chromium canvas 2D             12.4           12.7                    21.9
+# Chromium WebGL 1               13.4           13.5                    no context
+# Chromium WebGL 2               13.4           13.3                    no context
+# Chromium heavy-page scroll      0.8            0.8                     0.9
+# Firefox 153 ESR CSS            10.5 (runs 23.7 / 2.7 / 10.5: unstable)
+# Firefox WebGL 1 / WebGL 2      6.0 / 6.3   (renderer string "PowerVR SGX 540, or similar")
+# Firefox heavy-page scroll       0.5
+
+## Reading
+# - In November Chromium needed MESA_GLES_VERSION_OVERRIDE=3.0 and gave 13.2 FPS on
+#   the CSS test (software 8.3). It now runs on the GPU with no override.
+# - Canvas 2D is faster in software (21.9) than on the GPU (12.4): not explained yet.
+# - Heavy-page scroll is the same on GPU and software (0.8 / 0.9), so the GPU is not
+#   what limits it; where the time goes has not been profiled yet.
+# - Process noise on the GPU runs: "Failed to export buffer to dma_buf" and
+#   "GetVSyncParametersIfAvailable() failed"; no GPU faults or resets in dmesg.

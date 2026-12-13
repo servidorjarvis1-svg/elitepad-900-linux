@@ -21,11 +21,10 @@ Everything here was tested on real hardware. Lab notes are in Spanish (`docs/`,
 | WiFi (Atheros AR6004, SDIO) | ✅ | patch 0006 (SDIO 1.8 V) + `firmware-atheros` |
 | eMMC 8-bit bus | ✅ 1.4-1.9× faster | patch 0007, `sdhci_acpi.ctv_emmc=1` |
 | Reboot | ✅ | patch 0003 (cold reset through the SCU IPC mailbox) |
-| GPU PowerVR SGX545 (`8086:08cf`) | ✅ GLES 2.0 and ES 3.0 | Clover Trail is in upstream `dev` since [#17](https://github.com/The1TrueJoe/powervr_sgx/pull/17) (kernel) and [#18](https://github.com/The1TrueJoe/powervr_sgx/pull/18) (Mesa); ES 3.0 has been on by default there since [#64](https://github.com/The1TrueJoe/powervr_sgx/pull/64) (8 December), and the last of our series went in on 9 and 10 December. On the Clover Trail tablet (SGX545), dEQP-GLES3 mustpass is **41,750 of 42,864 pass**, against 40,834 on the tree the series sits on; dEQP-GLES2 is **17,005 of 17,165**, unchanged (2026-12-09, [`results/es3-status-2026-12-09.txt`](results/es3-status-2026-12-09.txt)) |
+| GPU PowerVR SGX545 (`8086:08cf`) | ✅ GLES 2.0 and ES 3.0 | Clover Trail is in upstream `dev` since [#17](https://github.com/The1TrueJoe/powervr_sgx/pull/17) (kernel) and [#18](https://github.com/The1TrueJoe/powervr_sgx/pull/18) (Mesa); ES 3.0 has been on by default there since [#64](https://github.com/The1TrueJoe/powervr_sgx/pull/64) (8 December), and our earlier series went in on 9 and 10 December. The tablet runs upstream `dev` plus our two open PRs ([#332](https://github.com/The1TrueJoe/powervr_sgx/pull/332), [#333](https://github.com/The1TrueJoe/powervr_sgx/pull/333)) as its system GL: dEQP-GLES3 mustpass **41,866 of 42,864 pass** (upstream `dev` alone: 41,830), dEQP-GLES2 **17,046 of 17,165**, nothing worse case by case (2026-12-12, [`results/es3-status-2026-12-12.txt`](results/es3-status-2026-12-12.txt), which also lists what is left by cause) |
 | GPU buffers in HIGHMEM | ✅ 1.4-1.7× faster, and lowmem stays free | patches 0008-0009 (`kernel/7.x/patches/lkml/`) + `powervr_sgx.highmem=1` |
 | Desktop | ✅ Xfce on X11, glamor on the SGX545 | `rootfs/desktop/` |
-| Accelerated browser | ✅ WebKitGTK 4.1 / GTK 3 (luakit, surf) | Chromium and Firefox were measured to need GLES 3.0 ([`docs/chromium-gles3-gap.md`](docs/chromium-gles3-gap.md)); the stack reports it now, but neither browser has been re-measured on it |
-| Chromium on the GPU (experimental) | ⚠️ runs, not re-measured | November run: #19 + #20 + #21 + a local sRGB/D32F experiment, under `MESA_GLES_VERSION_OVERRIDE=3.0`: GPU process up, no shader failures, WebGL in hardware; CSS 13.2 FPS (software 8.3). ES 3.0 no longer needs the override on the current stack; Chromium on that stack is **not re-measured** |
+| Accelerated browser | ✅ Chromium 150 on ES 3.0, no override | `chrome://gpu`: ANGLE on `PowerVR SGX545 … OpenGL ES 3.0`, compositing, raster and WebGL/WebGL2 in hardware. CSS 14.1 FPS (software 8.5), WebGL2 13.4 (software: none); heavy-page scroll 0.8 FPS on GPU and software alike, not profiled yet; canvas 2D faster in software (21.9 vs 12.4). Firefox 153 ESR: WebGL2 6.3. WebKitGTK (luakit, surf) still works ([`results/browsers-2026-12-13.txt`](results/browsers-2026-12-13.txt), [`docs/chromium-gles3-gap.md`](docs/chromium-gles3-gap.md)) |
 | Audio (Realtek RT5640 + Intel SST DSP) | ❌ in progress | codec answers on I2C-5 `0x1c`; DSP RAM not powered yet (`docs/audio-sst-cloverview.md`) |
 | Cameras (OV8830 / OV2720 via ISP2300) | ❌ | ISP firmware `shisp_css15.bin` is not in linux-firmware; mainline `atomisp` only covers ISP2400/2401 |
 | RTC | ❌ | no `/dev/rtc`; time comes from NTP |
@@ -91,6 +90,13 @@ ES 3.0 on by default came from Joe's [#64](https://github.com/The1TrueJoe/powerv
   [`results/es3-status-2026-12-09.txt`](results/es3-status-2026-12-09.txt); the
   8 December run of the integration as it stood then (40,987) is in
   [`results/es3-status-2026-12-08.txt`](results/es3-status-2026-12-08.txt).
+- Upstream `dev` (b2e7c68c) plus the two open PRs #332 and #333, 2026-12-12: dEQP-GLES3
+  **41,866 of 42,864** against 41,830 on `dev` alone (24 fail→pass from #332, 12
+  not-supported→pass from #333, nothing worse), dEQP-GLES2 17,046 unchanged. The 969
+  GLES3 cases still not passing are grouped by cause in
+  [`results/es3-status-2026-12-12.txt`](results/es3-status-2026-12-12.txt).
+- Chromium 150 on that stack, 2026-12-13, no override: CSS 14.1 FPS, WebGL2 13.4
+  ([`results/browsers-2026-12-13.txt`](results/browsers-2026-12-13.txt)).
 - simpledrm vblank (former patch 0010): **withdrawn**. The "~1 FPS with vsync" was a measurement error: Xorg deliberately drops to 1 Hz while the panel is blanked by DPMS. A/B with the display forced on: `glxgears` with vsync ~60 FPS without the patch, 25-29 FPS with it. Kept for reference in `kernel/7.x/withdrawn/`.
 - Browser (WebKitGTK, 1280×740): CSS animation 57.7 FPS; canvas and WebGL ~7 FPS (still CPU copies).
 - eMMC: 23 MB/s → 32-44 MB/s raw with the 8-bit bus. Boot to desktop ~19 s.

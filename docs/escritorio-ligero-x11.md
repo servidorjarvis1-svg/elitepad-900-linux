@@ -109,12 +109,14 @@ Dos archivos: uno dice **cuál** es el navegador, el otro **cómo** se lanza.
 ```
 printf "WebBrowser=chromium\n" > ~/.config/xfce4/helpers.rc      # Xfce
 # en /etc/chromium.d/<equipo>:
-export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --disable-gpu-sandbox --disable-gpu --password-store=basic"
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --disable-gpu-sandbox --password-store=basic"
 ```
 
 - `--disable-gpu-sandbox`: kernel sin `CONFIG_USER_NS`.
-- `--disable-gpu`: ANGLE pide GLES 3.0; con GLES 2.0 el compositor se queda en
-  software igual, pero sin los reintentos que ensucian el log.
+- Sin `--disable-gpu` desde el 13-dic-2026: con el driver que da ES 3.0 nativo, Chromium
+  acelera por hardware (`results/browsers-2026-12-13.txt`). En una pila que solo dé
+  GLES 2.0 hay que volver a ponerlo: ANGLE pide 3.0 y el compositor cae a software con
+  reintentos que ensucian el log.
 - `--password-store=basic`: sin llavero en una sesión mínima.
 - Verifica con `xdg-settings get default-web-browser` y con una captura real del
   navegador abierto.
