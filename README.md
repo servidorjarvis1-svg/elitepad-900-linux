@@ -101,6 +101,9 @@ ES 3.0 on by default came from Joe's [#64](https://github.com/The1TrueJoe/powerv
   last eight dEQP-GLES2 failures (`texture.filtering.cube.{nearest_linear,linear_nearest}_clamp_*_npot`) go
   Fail → Pass; full mustpass against `dev` b2e7c68c, 60,029 cases, nothing worse. With it dEQP-GLES2 has
   0 Fail (17,054 of 17,165 pass; the rest are unsupported combinations and three quality warnings).
+- 3D float textures with a texel offset and a mip chain, [#341](https://github.com/The1TrueJoe/powervr_sgx/pull/341) (open),
+  2026-12-13: `texture{grad,projgrad}offset.sampler3d_float_{fragment,vertex}` Fail → Pass; full mustpass against
+  `dev` b2e7c68c, nothing worse.
 - simpledrm vblank (former patch 0010): **withdrawn**. The "~1 FPS with vsync" was a measurement error: Xorg deliberately drops to 1 Hz while the panel is blanked by DPMS. A/B with the display forced on: `glxgears` with vsync ~60 FPS without the patch, 25-29 FPS with it. Kept for reference in `kernel/7.x/withdrawn/`.
 - Browser (WebKitGTK, 1280×740): CSS animation 57.7 FPS; canvas and WebGL ~7 FPS (still CPU copies).
 - eMMC: 23 MB/s → 32-44 MB/s raw with the 8-bit bus. Boot to desktop ~19 s.
