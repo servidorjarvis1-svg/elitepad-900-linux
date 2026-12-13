@@ -46,6 +46,44 @@ tocar — y qué **no** hace falta tocar.
   **ni Chromium ni Firefox se han vuelto a medir sobre ES 3.0**, así que el 13,2 FPS de
   arriba es una cifra de noviembre, con el override y sin revalidar.
 
+## 0b. Validación 2026-12-13 (sin override, pila del sistema)
+
+Ya hay medida sobre la pila instalada (`/usr/local/lib/sgx`, md5 `63014d77…`, internal-1212),
+sin `MESA_GLES_VERSION_OVERRIDE`, sin `SGX_DEBUG`, sin `LD_LIBRARY_PATH`, en una sola sesión
+bajo `flock /root/.bench.lock` en la sesión X de lightdm. Detalle y crudos en
+`~/work-1213-navegadores/INFORME.md`.
+
+- `chrome://gpu` (no headless) da `GL_VERSION: OpenGL ES 3.0 (ANGLE 2.1…)` y
+  `GL_RENDERER: ANGLE (Mesa, PowerVR SGX545 (ISP counters), OpenGL ES 3.0 Mesa 26.2.5)`,
+  `(gl=egl-angle,angle=opengles)`, shaders 3.00, MSAA 4. Canvas, composición, rasterización,
+  WebGL y WebGPU: «Hardware accelerated». WebGL2 crea contexto. **La puerta de ES 3.0 está
+  cerrada del lado del driver: ANGLE ya no necesita el override.**
+- CSS 3 repeticiones: **14,1 FPS** sin flag de ANGLE, **14,0 FPS** con `--use-angle=gles`
+  (noviembre: 13,2 con override; software: 8,5 hoy frente a 8,3 entonces). WebGL1 13,4/13,5,
+  WebGL2 13,4/13,3, canvas 12,4/12,7. Scroll de una página local pesada: **0,8 FPS** en ambos.
+- Firefox 153 ESR: WebGL1 6,0 FPS y WebGL2 6,3 FPS con renderer `PowerVR SGX 540, or similar`;
+  CSS 10,5 (23,7/2,7/10,5, muy variable), scroll 0,5. `about:support` no entregó los valores de
+  WebRender/composición por portapapeles: queda sin verificar.
+- **Dos trampas de medida, ya corregidas:** `/usr/bin/chromium` es un wrapper que fuentea
+  `/etc/chromium.d/elitepad` y añade `--disable-gpu` (medir con él daba software aunque el driver
+  estuviera bien); y Xorg tenía DPMS «Monitor is Off», lo que estrangula `requestAnimationFrame`
+  a ~1 Hz (1,5/1,9 FPS en las dos primeras repeticiones, descartadas). Se usó
+  `/usr/lib/chromium/chromium` directo, como en los `chr-fps*.sh` de noviembre.
+- Errores del proceso GPU (solo en modo acelerado): `Failed to export buffer to dma_buf: No existe
+  el fichero o el directorio (2)`, `Failed to get fd for plane.: …` y
+  `GetVSyncParametersIfAvailable() failed for 1/2/3 times!`. En default, además,
+  `ANGLE Display::initialize error 12289: Could not create a backing OpenGL context` antes de
+  caer al backend ES. Sin page faults ni resets en la ventana de medida (los tres faults del
+  05:56 son de `cpf-probe6.service`, ajenos).
+- Bloqueantes para uso diario, por impacto: scroll pesado (workaround literal `msaa_is_slow` y
+  familias dEQP F2/#11 y MSAA/FBO/#33); sombras (familia #1 *Shadow cube* 108 casos, F01/F02/F04/F03);
+  texturas float/sRGB/enteros (#3, #9, #10, #12, #16); precisión de builtins (#2, #4, #21, #25, #37);
+  `GL_KHR_blend_equation_advanced` deshabilitado (literal *«Disable KHR_blend_equation_advanced
+  until cc shaders are updated»*, familia #24/F7); codificación de vídeo deshabilitada.
+- **Veredicto:** Chromium con aceleración real está terminado para usar (ES 3.0 sin override,
+  WebGL2, ~14 FPS CSS) pero no para uso diario fluido mientras el scroll pesado se quede en ~0,8
+  FPS. Firefox acelera WebGL2 pero es más lento y su compositor no quedó verificado.
+
 ## 1. Resumen en cinco frases
 
 1. Chromium **exige un contexto OpenGL ES ≥ 3.0** para arrancar el proceso GPU:
