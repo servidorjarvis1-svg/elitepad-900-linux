@@ -1,0 +1,35 @@
+# Four driver changes measured together in one GLES mustpass on the SGX545, 2026-12-14
+# HP ElitePad 900 G1, kernel 7.3.4-elitepad, Debian 13 i386, Mesa 26.2.5 + powervr_sgx.
+# Same dEQP binaries and flags as results/es3-status-2026-12-14.txt, 24 chunks, case by case.
+#
+# A: upstream dev bf2805be (libgallium md5 461b74df).
+# B: the same base plus
+#    depth-cube-pot          a POT depth cube gets a twiddled F32 mip chain  (#367, open)
+#    fix-d16s8-regress       DEPTH_COMPONENT16 + STENCIL_INDEX8 renderbuffers again combine
+#                            in an ES3 context (ES3-by-default had brought back 91 NotSupported)
+#    precision-floor-step    floor/trunc no longer turn +-inf into NaN (F32) or 0 (F16)
+#    cube-npot-planar-atlas  NPOT cubes of 32-bit words and depth sampled from a planar atlas
+#    libgallium md5 6c0cbfe45df0.
+
+## Totals, 60,029 cases per side (GLES3 42,864 + GLES2 17,165)
+#   Fail -> Pass             121
+#   Fail -> QualityWarning    62
+#   NotSupported -> Pass      91   (all GLES2 fbo.render *depth_component16_stencil_index8)
+#   QualityWarning -> Pass     4
+#   Pass -> anything else      0
+#   NotSupported -> Fail       0
+#   crashes                    0
+# Two QualityWarning <-> Fail flips in precision.mix were repeated five times per side with the
+# same verdict on both: run-to-run variation, not attributed to any change.
+
+## Attribution (each change's own library run over every case that moved)
+#   depth-cube-pot          14 Fail->Pass, 62 Fail->QualityWarning (texture.shadow.cube.*, shadow functions)
+#   cube-npot-planar-atlas  49 Fail->Pass (format.sized.cube.*_npot, texstorage2d.*_cube)
+#   precision-floor-step    58 Fail->Pass, 4 QualityWarning->Pass (builtin_functions.common.floor/trunc...)
+#   fix-d16s8-regress       91 NotSupported->Pass (GLES2)
+# The union equals the combined result exactly.
+
+## B totals
+#   dEQP-GLES3  Pass 42,038  Fail 349  NotSupported 167  QualityWarning 306  CompatibilityWarning 4
+#   dEQP-GLES2  Pass 17,137  Fail 8    NotSupported 16   QualityWarning 3    CompatibilityWarning 1
+# The 8 GLES2 failures are the NPOT cube filtering cases fixed by #337, merged after this base.
