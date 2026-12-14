@@ -113,7 +113,7 @@ ES 3.0 on by default came from Joe's [#64](https://github.com/The1TrueJoe/powerv
 - Four more changes measured together on `dev` bf2805be, 2026-12-14: dEQP-GLES3 **42,038 of 42,864** (Fail 530 → 349),
   dEQP-GLES2 17,137 of 17,165; 121 fail→pass, 62 fail→quality-warning, 91 not-supported→pass, nothing worse
   ([`results/tanda2-2026-12-14.txt`](results/tanda2-2026-12-14.txt)). Depth cubes are
-  [#367](https://github.com/The1TrueJoe/powervr_sgx/pull/367), floor/trunc [#369](https://github.com/The1TrueJoe/powervr_sgx/pull/369) and the depth/stencil pair [#370](https://github.com/The1TrueJoe/powervr_sgx/pull/370) (open); the NPOT cube atlas follows.
+  [#367](https://github.com/The1TrueJoe/powervr_sgx/pull/367), floor/trunc [#369](https://github.com/The1TrueJoe/powervr_sgx/pull/369) and the depth/stencil pair [#370](https://github.com/The1TrueJoe/powervr_sgx/pull/370) and the NPOT cube atlas [#372](https://github.com/The1TrueJoe/powervr_sgx/pull/372) (open).
 - simpledrm vblank (former patch 0010): **withdrawn**. The "~1 FPS with vsync" was a measurement error: Xorg deliberately drops to 1 Hz while the panel is blanked by DPMS. A/B with the display forced on: `glxgears` with vsync ~60 FPS without the patch, 25-29 FPS with it. Kept for reference in `kernel/7.x/withdrawn/`.
 - Browser (WebKitGTK, 1280×740): CSS animation 57.7 FPS; canvas and WebGL ~7 FPS (still CPU copies).
 - eMMC: 23 MB/s → 32-44 MB/s raw with the 8-bit bus. Boot to desktop ~19 s.
