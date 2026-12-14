@@ -1,0 +1,29 @@
+# GLES mustpass on the SGX545 (Clover Trail): upstream dev bf2805be, 2026-12-14
+# HP ElitePad 900 G1, kernel 7.3.4-elitepad, Debian 13 i386, Mesa 26.2.5 + powervr_sgx.
+# Same dEQP binaries and flags as results/es3-status-2026-12-12.txt (SGX_DEBUG=hangabort,
+# pbuffer 256x256, rgba8888d24s8ms0), compared case by case, 24 chunks (16 GLES3, 8 GLES2).
+#
+# A: upstream dev b2e7c68c (11 December), libgallium md5 6424fe785112.
+# B: upstream dev bf2805be (13 December: #326 wide NPOT, #345 older GLSL integers as floats,
+#    #346/#351 SGX530 work, CI), libgallium md5 461b74df, module f11f0d3a.
+# A was run one boot earlier with module 251c5ff6; B changed no case for the worse.
+
+## dEQP-GLES3 mustpass: 42,864 cases
+#                           A         B
+#   Pass                41,830    41,913
+#   Fail                   615       530
+#   NotSupported           167       167
+#   QualityWarning         248       250
+#   CompatibilityWarning     4         4
+
+## dEQP-GLES2 mustpass: 17,165 cases (identical)
+#   Pass 17,046   Fail 8   NotSupported 107   QualityWarning 3   CompatibilityWarning 1
+
+## Transitions A -> B
+#   Fail -> Pass            83   12 texture_functions, 71 texture.specification (2D array / 3D)
+#   Fail -> QualityWarning   2   precision.mix.mediump_fragment
+#   Pass -> anything else    0   (no regression of dev on the SGX545)
+
+## Merged since (14 December), not in B: #332 vertex textureGrad, #333 packed lowp/mediump
+## varyings, #337 NPOT cube filtering, #341 3D float textures with an offset.
+## Their measurements against b2e7c68c are in results/es3-status-2026-12-12.txt and the README.

@@ -21,7 +21,7 @@ Everything here was tested on real hardware. Lab notes are in Spanish (`docs/`,
 | WiFi (Atheros AR6004, SDIO) | ✅ | patch 0006 (SDIO 1.8 V) + `firmware-atheros` |
 | eMMC 8-bit bus | ✅ 1.4-1.9× faster | patch 0007, `sdhci_acpi.ctv_emmc=1` |
 | Reboot | ✅ | patch 0003 (cold reset through the SCU IPC mailbox) |
-| GPU PowerVR SGX545 (`8086:08cf`) | ✅ GLES 2.0 and ES 3.0 | Clover Trail is in upstream `dev` since [#17](https://github.com/The1TrueJoe/powervr_sgx/pull/17) (kernel) and [#18](https://github.com/The1TrueJoe/powervr_sgx/pull/18) (Mesa); ES 3.0 has been on by default there since [#64](https://github.com/The1TrueJoe/powervr_sgx/pull/64) (8 December), and our earlier series went in on 9 and 10 December. The tablet runs upstream `dev` plus our two open PRs ([#332](https://github.com/The1TrueJoe/powervr_sgx/pull/332), [#333](https://github.com/The1TrueJoe/powervr_sgx/pull/333)) as its system GL: dEQP-GLES3 mustpass **41,866 of 42,864 pass** (upstream `dev` alone: 41,830), dEQP-GLES2 **17,046 of 17,165**, nothing worse case by case (2026-12-12, [`results/es3-status-2026-12-12.txt`](results/es3-status-2026-12-12.txt), which also lists what is left by cause) |
+| GPU PowerVR SGX545 (`8086:08cf`) | ✅ GLES 2.0 and ES 3.0 | Clover Trail is in upstream `dev` since [#17](https://github.com/The1TrueJoe/powervr_sgx/pull/17) (kernel) and [#18](https://github.com/The1TrueJoe/powervr_sgx/pull/18) (Mesa); ES 3.0 has been on by default there since [#64](https://github.com/The1TrueJoe/powervr_sgx/pull/64) (8 December), and our earlier series went in on 9 and 10 December. Our #332, #333, #337 and #341 were merged on 14 December. Upstream `dev` bf2805be alone (13 December) passes 41,913 of 42,864 in dEQP-GLES3 with nothing worse than b2e7c68c ([`results/es3-status-2026-12-14.txt`](results/es3-status-2026-12-14.txt)). The tablet runs upstream `dev` plus #332 and #333 as its system GL: dEQP-GLES3 mustpass **41,866 of 42,864 pass** (upstream `dev` alone: 41,830), dEQP-GLES2 **17,046 of 17,165**, nothing worse case by case (2026-12-12, [`results/es3-status-2026-12-12.txt`](results/es3-status-2026-12-12.txt), which also lists what is left by cause) |
 | GPU buffers in HIGHMEM | ✅ 1.4-1.7× faster, and lowmem stays free | patches 0008-0009 (`kernel/7.x/patches/lkml/`) + `powervr_sgx.highmem=1` |
 | Desktop | ✅ Xfce on X11, glamor on the SGX545 | `rootfs/desktop/` |
 | Accelerated browser | ✅ Chromium 150 on ES 3.0, no override | `chrome://gpu`: ANGLE on `PowerVR SGX545 … OpenGL ES 3.0`, compositing, raster and WebGL/WebGL2 in hardware. CSS 14.1 FPS (software 8.5), WebGL2 13.4 (software: none); heavy-page scroll 0.8 FPS on GPU and software alike, not profiled yet; canvas 2D faster in software (21.9 vs 12.4). Firefox 153 ESR: WebGL2 6.3. WebKitGTK (luakit, surf) still works ([`results/browsers-2026-12-13.txt`](results/browsers-2026-12-13.txt), [`docs/chromium-gles3-gap.md`](docs/chromium-gles3-gap.md)) |
@@ -97,13 +97,16 @@ ES 3.0 on by default came from Joe's [#64](https://github.com/The1TrueJoe/powerv
   [`results/es3-status-2026-12-12.txt`](results/es3-status-2026-12-12.txt).
 - Chromium 150 on that stack, 2026-12-13, no override: CSS 14.1 FPS, WebGL2 13.4
   ([`results/browsers-2026-12-13.txt`](results/browsers-2026-12-13.txt)).
-- NPOT cube filtering, [#337](https://github.com/The1TrueJoe/powervr_sgx/pull/337) (open), 2026-12-13: the
+- NPOT cube filtering, [#337](https://github.com/The1TrueJoe/powervr_sgx/pull/337) (merged 14 December), 2026-12-13: the
   last eight dEQP-GLES2 failures (`texture.filtering.cube.{nearest_linear,linear_nearest}_clamp_*_npot`) go
   Fail → Pass; full mustpass against `dev` b2e7c68c, 60,029 cases, nothing worse. With it dEQP-GLES2 has
   0 Fail (17,054 of 17,165 pass; the rest are unsupported combinations and three quality warnings).
-- 3D float textures with a texel offset and a mip chain, [#341](https://github.com/The1TrueJoe/powervr_sgx/pull/341) (open),
+- 3D float textures with a texel offset and a mip chain, [#341](https://github.com/The1TrueJoe/powervr_sgx/pull/341) (merged 14 December),
   2026-12-13: `texture{grad,projgrad}offset.sampler3d_float_{fragment,vertex}` Fail → Pass; full mustpass against
   `dev` b2e7c68c, nothing worse.
+- Upstream `dev` bf2805be, 2026-12-14: dEQP-GLES3 **41,913 of 42,864** (83 fail→pass over b2e7c68c from Joe's
+  own work, nothing worse on the SGX545), GLES2 unchanged
+  ([`results/es3-status-2026-12-14.txt`](results/es3-status-2026-12-14.txt)). #332, #333, #337 and #341 merged the same day.
 - simpledrm vblank (former patch 0010): **withdrawn**. The "~1 FPS with vsync" was a measurement error: Xorg deliberately drops to 1 Hz while the panel is blanked by DPMS. A/B with the display forced on: `glxgears` with vsync ~60 FPS without the patch, 25-29 FPS with it. Kept for reference in `kernel/7.x/withdrawn/`.
 - Browser (WebKitGTK, 1280×740): CSS animation 57.7 FPS; canvas and WebGL ~7 FPS (still CPU copies).
 - eMMC: 23 MB/s → 32-44 MB/s raw with the 8-bit bus. Boot to desktop ~19 s.
