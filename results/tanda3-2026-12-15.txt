@@ -1,0 +1,39 @@
+# Tanda 3: four driver changes measured together in one full GLES mustpass on the SGX545, 2026-12-14/15
+# HP ElitePad 900 G1, kernel 7.3.4-elitepad (build 7), Debian 13 i386, Mesa 26.2.5 + powervr_sgx.
+# Same dEQP binaries and flags as results/tanda2-2026-12-14.txt (SGX_DEBUG=hangabort,
+# pbuffer 256x256, rgba8888d24s8ms0), 24 chunks per side (16 GLES3, 8 GLES2), case by case.
+#
+# A: dev 0122b243, libgallium md5 ba809265fca44d08b9124775d3e4cbef.
+# B: tanda-1214-3 @ 4835b25a over 9ad1f2ea, libgallium md5 e20500f3d6de3a56facbc9a276a9c88c.
+# Module f11f0d3a; flag hangabort.
+#
+## Totals, 60,029 cases per side (GLES3 42,864 + GLES2 17,165)
+# API    side    cases   CW  Fail   NS    Pass    QW
+# GLES3  base   42864     4   449   155   42011   245
+# GLES3  tanda  42864     4   304   155   42191   210
+# GLES2  base   17165     1     0   107   17054     3
+# GLES2  tanda  17165     1     0   107   17054     3
+# TOTAL  base   60029     5   449   262   59065   248
+# TOTAL  tanda  60029     5   304   262   59245   213
+#
+## Transitions A -> B
+#   Fail -> Pass              56
+#   Fail -> QualityWarning    90
+#   QualityWarning -> Pass   124
+#   QualityWarning -> Fail     1
+#   Pass -> anything else      0   (no regression)
+#   Pass -> NotSupported       0
+#   NotSupported -> Fail       0
+#   crashes 0, timeouts 0
+#
+## Attribution (each change's own library over every case that moved)
+#   #367 depth cubes             14 Fail->Pass, 62 Fail->QualityWarning
+#   F32 depth-cube shadow refs   84 QualityWarning->Pass
+#   2D PCF shadow boundary       40 QualityWarning->Pass
+#   colour render to 3D layer    35 Fail->Pass
+#   exp2 near one                 6 Fail->Pass, 28 Fail->QualityWarning
+#   Total attributed: 269.
+# Two remaining cases (mix.lowp_fragment.vec2 QualityWarning->Fail and
+# matrix.mul.dynamic.lowp_mat3_mat4x3_vertex Fail->Pass) were repeated five times
+# on each side with the same verdict: run-to-run variation, not attributed.
+# dEQP-GLES2: 0 cases changed (17,054 pass on both sides).
