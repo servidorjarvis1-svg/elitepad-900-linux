@@ -1,0 +1,35 @@
+Tanda 4 — full dEQP mustpass on the SGX545 (ElitePad 900), 15-16 December 2026
+Base: upstream dev 37484283 with the kernel module built from that dev plus the
+local highmem option (includes #376). Branch: the same dev plus #384, #385, #386,
+#387 and three new pieces (2D shadow mipmaps, sRGB R8/RG8 filtering, float 3D /
+2D-array sampling). 24 chunks per side (16 GLES3 + 8 GLES2), 60,029 cases per side,
+same module and kernel on both sides.
+
+API    side     cases   Fail   NotSupported   Pass    QualityWarning
+GLES3  base     42864    325        155       42073        307
+GLES3  branch   42864    225        155       42366        114
+GLES2  base     17165      0         16       17145          3
+GLES2  branch   17165      0         16       17145          3
+
+Transitions: Fail->Pass 75, Fail->QualityWarning 28, QualityWarning->Pass 220,
+Pass->Fail 2, QualityWarning->Fail 1.
+
+Attribution (directed A/B per piece):
+  #384 F32 depth-cube shadow references   6 Fail->Pass, 28 Fail->QualityWarning
+  #385 2D PCF shadow boundary             84 QualityWarning->Pass
+  #386 colour render to a 3D layer        35 Fail->Pass
+  #387 exp2 near one                      40 QualityWarning->Pass
+  2D shadow mipmaps (needs #385)          96 QualityWarning->Pass
+  sRGB R8/RG8 filtering (PR #404)         8 Fail->Pass
+  float 3D / 2D-array sampling            23 Fail->Pass  (held back, see below)
+
+Worse cases:
+  texture.units.2_units.only_3d.6 and texture.units.8_units.only_3d.2 fail 5/5
+  with the float 3D / 2D-array piece alone and pass 5/5 on the base and with every
+  other piece: a real regression, so that piece is not sent until it is fixed.
+  shaders.builtin_functions.precision.mix.lowp_fragment.vec2 repeated five times
+  per side: QualityWarning 5/5 on both, run-to-run variation.
+
+Base against the previous base (dev 0122b243 with the older module), same suite:
+  GLES3 Fail 449 -> 325, GLES2 NotSupported 107 -> 16 (91 NotSupported->Pass);
+  the only Pass->Fail (texture.units.8_units.only_cube.3) is 4/5 vs 5/5, variation.
