@@ -139,7 +139,8 @@ oops and the fault storm they fix: `results/oops-cpa-highmem.txt`,
 ```
 kernel/7.x/       patches against 7.3.4, config script and the full .config used
 kernel/6.12/      the original 6.12 patch set
-boot/             GRUB entry, initramfs (busybox + dropbear) init/shutdown, test cycle
+boot/             GRUB entry, initramfs (busybox + dropbear) init/shutdown, test cycle;
+                  initramfs-generic/: small one that mounts root= (tested in QEMU only)
 rootfs/           mmdebstrap build + customisation, X11/lightdm/Xfce configs
 gpu/              loader and uAPI test build for powervr_sgx
 tools/sgx-ident/  read-only SGX core identification (freestanding i386)
@@ -158,7 +159,9 @@ docs/             lab notes: ACPI/DSDT, audio, boot, performance, desktop
    `SGX_DEBUG` override. Load the module with `highmem=1` on a kernel
    that has patches 0008-0009.
 3. initramfs: `boot/initramfs/build-initramfs.sh` (needs i386 busybox-static and
-   dropbear unpacked from Debian `.deb`s; set `SSH_PUBKEY`).
+   dropbear unpacked from Debian `.deb`s; set `SSH_PUBKEY`). To boot a normal ext4
+   partition instead, `boot/initramfs-generic/build-initramfs.sh` (no Windows, no
+   SSH; tested in QEMU, not yet on a tablet).
 4. Root fs: `rootfs/build-rootfs.sh` then `rootfs/customize.sh`, then
    `mkfs.ext4 -d rootfs root.disk 8G` and copy it to `C:\ubuntu\disks\`.
 5. Boot: add `boot/grub-entry.cfg` to `C:\ubuntu\install\boot\grub\grub.cfg`.

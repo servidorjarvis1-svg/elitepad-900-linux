@@ -1,0 +1,98 @@
+#!/bin/busybox sh
+# Generic init for the HP ElitePad 900 G1: mounts the partition given with root=
+# and starts the system on it. No network, no SSH, nothing written to any disk
+# before the switch. If anything fails you get a shell on the screen.
+#
+# Command line: root=PARTUUID=... | root=UUID=... | root=LABEL=... | root=/dev/...
+#               rootfstype= (default ext4)  rootflags=  rootdelay=  init=  ro|rw
+#               rdshell  (stop at the shell on purpose)
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+/bin/busybox --install -s
+
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /dev/pts /newroot
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=755 tmpfs /run
+
+say() { echo "[initramfs] $*" > /dev/console; }
+
+ROOT="" FSTYPE=ext4 FLAGS="" INIT="" MODE=rw WAIT=60 RDSHELL=""
+for a in $(cat /proc/cmdline); do
+  case "$a" in
+    root=*) ROOT=${a#root=} ;;
+    rootfstype=*) FSTYPE=${a#rootfstype=} ;;
+    rootflags=*) FLAGS=${a#rootflags=} ;;
+    rootdelay=*) WAIT=${a#rootdelay=} ;;
+    init=*) INIT=${a#init=} ;;
+    ro) MODE=ro ;;
+    rw) MODE=rw ;;
+    rdshell) RDSHELL=1 ;;
+  esac
+done
+
+list_disks() {
+  # USB disks take a few seconds to show up
+  j=0
+  while [ $j -lt 10 ] && ! grep -qs '^DEVTYPE=partition' /sys/class/block/*/uevent; do sleep 1; j=$((j + 1)); done
+  say "partitions the kernel can see:"
+  for u in /sys/class/block/*/uevent; do
+    grep -q '^DEVTYPE=partition' "$u" || continue
+    n=$(sed -n 's/^DEVNAME=//p' "$u")
+    p=$(sed -n 's/^PARTUUID=//p' "$u")
+    s=$(cat "/sys/class/block/$n/size")
+    echo "    /dev/$n  $((s / 2048)) MB  PARTUUID=$p" > /dev/console
+  done
+}
+
+shell() {
+  say "$*"
+  list_disks
+  say "shell on this screen. 'reboot -f' restarts, 'poweroff -f' turns it off."
+  while true; do setsid cttyhack sh -l; sleep 1; done
+}
+
+find_root() {
+  case "$ROOT" in
+    PARTUUID=*)
+      want=$(echo "${ROOT#PARTUUID=}" | tr 'A-F' 'a-f')
+      for u in /sys/class/block/*/uevent; do
+        if grep -qix "PARTUUID=$want" "$u"; then
+          echo "/dev/$(sed -n 's/^DEVNAME=//p' "$u")"; return
+        fi
+      done ;;
+    UUID=*|LABEL=*) findfs "$ROOT" 2>/dev/null ;;
+    /dev/*) [ -b "$ROOT" ] && echo "$ROOT" ;;
+  esac
+}
+
+say "kernel $(uname -r)"
+[ -n "$RDSHELL" ] && shell "rdshell given"
+[ -n "$ROOT" ] || shell "no root= on the command line"
+
+DEV="" i=0
+while [ $i -lt "$WAIT" ]; do
+  DEV=$(find_root)
+  [ -n "$DEV" ] && break
+  [ $i = 0 ] && say "waiting for $ROOT (up to $WAIT s)"
+  sleep 1; i=$((i + 1))
+done
+[ -n "$DEV" ] || shell "$ROOT did not appear"
+
+say "mounting $DEV ($FSTYPE, $MODE)"
+mount -t "$FSTYPE" -o "$MODE${FLAGS:+,$FLAGS}" "$DEV" /newroot || shell "could not mount $DEV as $FSTYPE"
+
+# the target may be an absolute symlink, so test it from inside the new root
+if [ -z "$INIT" ]; then
+  for c in /sbin/init /usr/lib/systemd/systemd /bin/init; do
+    if [ -e "/newroot$c" ] || [ -L "/newroot$c" ]; then INIT=$c; break; fi
+  done
+fi
+if [ -z "$INIT" ]; then umount /newroot; shell "no init found on $DEV"; fi
+
+for m in dev proc sys run; do
+  mkdir -p "/newroot/$m" 2>/dev/null
+  mount -o move "/$m" "/newroot/$m" || shell "could not move /$m"
+done
+exec switch_root /newroot "$INIT"
