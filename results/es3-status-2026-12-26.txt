@@ -1,0 +1,46 @@
+Full dEQP mustpass on the SGX545 (HP ElitePad 900 G1), 25-26 December 2026
+Mesa: upstream dev b52d9449, no local patches (libgallium md5 03075f4eda3c).
+SGX_DEBUG=hangabort. 24 chunks (16 GLES3 + 8 GLES2), 60,029 cases per run.
+  before  tanda 4, 15-16 December (results/tanda4-2026-12-16.txt)
+  run 1   the new Mesa on the old kernel module and firmware
+  run 2   the new Mesa with powervr_sgx and the microkernel built from the same dev;
+          the module also carries the local highmem option
+
+API    run      cases   Fail   NotSupported   Pass    QualityWarning   CompatWarning
+GLES3  before   42864    225        155       42366        114               4
+GLES3  run 1    42864      3        431       42102        324               4
+GLES3  run 2    42864      3        431       42102        324               4
+GLES2  before   17165      0         16       17145          3               1
+GLES2  run 1    17165      0         16       17145          3               1
+GLES2  run 2    17165      0         16       17145          3               1
+
+Run 1 and run 2 give the same result in every one of the 60,029 cases.
+No GPU page fault, reset or timeout in dmesg in either run.
+
+GLES3, before -> now
+  Fail -> Pass             222
+  NotSupported -> Pass      46
+  QualityWarning -> Pass    10
+  Pass -> NotSupported     322
+  Pass -> QualityWarning   220
+  Pass -> Fail               0
+
+Fewer cases pass than on 16 December, for two reasons, both upstream choices:
+  - EXT_color_buffer_float is no longer exposed, because the 4x multisampled float
+    renderbuffers it requires are not there (upstream commit 08e0736d). The float
+    render target cases now report NotSupported.
+  - The exact shadow PCF and exact exp2 paths are off by default, for speed.
+    With SGX_DEBUG=shadowpcf,exactexp the 220 QualityWarning cases all pass.
+
+Still failing, and failing before too:
+  shaders.matrix.mul.dynamic.{lowp,mediump,highp}_mat3_mat4x3_vertex
+
+Speed (X without a desktop, 1280x740 window, Chromium 150, median of 3)
+                        old stack   new Mesa   new Mesa + module
+  glxgears                 167.0      176.3        175.3
+  Chromium CSS              21.6       22.6         22.2
+  Chromium canvas 2D        27.9       28.8         29.0
+  Chromium WebGL 1          28.9       29.9         30.7
+  Chromium WebGL 2          29.0       30.1         30.3
+  Chromium heavy scroll      0.9        0.9          0.9
+Not comparable with results/browsers-2026-12-13.txt, which ran inside the desktop.
