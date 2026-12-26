@@ -1,0 +1,37 @@
+Full dEQP mustpass on the SGX545 (HP ElitePad 900 G1), 26 December 2026, evening
+Mesa: upstream dev abb31d2b + #827 (libgallium md5 bd8011c6bcc9).
+Same kernel module and microkernel as run 2 of es3-status-2026-12-26.txt.
+SGX_DEBUG=hangabort. 24 chunks (16 GLES3 + 8 GLES2), 60,029 cases, after a cold boot.
+  before  run 2 of es3-status-2026-12-26.txt (upstream dev b52d9449)
+
+API    run      cases   Fail   NotSupported   Pass    QualityWarning   CompatWarning
+GLES3  before   42864      3        431       42102        324               4
+GLES3  now      42864      0        431       42105        324               4
+GLES2  before   17165      0         16       17145          3               1
+GLES2  now      17165      0         16       17145          3               1
+
+Only three cases change, all Fail -> Pass:
+  shaders.matrix.mul.dynamic.{lowp,mediump,highp}_mat3_mat4x3_vertex
+No case fails in either list. No GPU page fault, reset or timeout in dmesg.
+
+What it was
+  A run of co-issued efo instructions loses its internal registers when it starts
+  at some words of a vertex program, so a mat4 * vec4 could come out wrong. #827
+  keeps the runs that start where that was never seen and compiles the rest as
+  plain multiply-adds.
+
+Random vertex programs, against the same ones built without co-issue
+                                        upstream dev   with #827
+  4,000 mixed programs, wrong                564           0
+  2,000 with matrices in loops, wrong        442           0
+
+Speed, 30,000-vertex transform feedback draw, Mvertices/s, median of 3
+                             upstream dev   with #827
+  one mat4 * vec4                1.05          1.06
+  the same after 40 steps        0.93          0.93
+  8 in a loop                    1.12          1.11
+  32 in a loop                   1.00          0.89
+
+Still open
+  A random program with a loop times out the GPU now and then (about 1 run in 8),
+  with and without #827. The driver recovers. Not understood yet.
