@@ -1,0 +1,33 @@
+Chromium heavy scroll on the SGX545, profiled - 26 December 2026
+HP ElitePad 900 G1, Chromium 150, stack of results/es3-status-2026-12-26.txt.
+X without a desktop, 1280x740 window, 3 runs each, frames per second.
+
+The page: 3000 rows, each with its own layer (translateZ(0)), a gradient, a shadow
+and one endless CSS rotation, scrolled 26 px per frame. It has given 0.8-0.9 FPS on
+the GPU and in software since 13 December.
+
+Where the time goes (8.2 s trace)
+  Renderer compositor thread   7.9 s busy: ticking animations, tiles, draw properties
+  Renderer main thread         7.5 s busy: style recalculation, hit test, animations
+  GPU process main thread      1.2 s busy
+Two threads of the page's own process are CPU bound; the GPU process is mostly idle.
+
+One thing changed at a time
+  as it was                                      0.9   0.9   0.9
+  without the layers                             1.0   1.0   1.1
+  content-visibility: auto                       6.3   6.3   6.2
+  without the animations                        27.3  28.2  27.9
+  without either (a plain long list)            30.6  30.3  30.5
+So it is the 3000 animations running at once, not the GPU driver.
+
+The plain long list, by how Chromium draws the page content
+  GPU raster (Chromium's default here)          30.6  30.3  30.5
+  CPU raster, GPU compositing                   39.2  38.9  39.4
+  no GPU at all (--disable-gpu)                 17.4  16.8  17.4
+
+CPU raster on the other tests (median, GPU raster -> CPU raster)
+  CSS 22.7 -> 22.7   canvas 2D 30.0 -> 30.1   WebGL 1 31.2 -> 31.5   WebGL 2 31.2 -> 31.5
+
+The tablet now starts Chromium with --disable-gpu-rasterization --num-raster-threads=4
+(rootfs/desktop/chromium-elitepad). Started that way, the plain list gives
+39.2 / 37.7 / 39.0. No GPU fault in dmesg.

@@ -1,3 +1,5 @@
 # ElitePad: kernel sin user namespaces -> sandbox setuid y sin sandbox del proceso GPU;
 # GPU: desde 13-dic la SGX545 da ES 3.0 nativo (driver internal-1212): Chromium acelera por hardware. Antes llevaba --disable-gpu (GLES 2.0).
 export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --disable-gpu-sandbox --password-store=basic"
+# 26-dic: dibujar el contenido con la CPU. Scroll de una lista larga 30 -> 39 FPS; CSS, canvas y WebGL igual.
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --disable-gpu-rasterization --num-raster-threads=4"
