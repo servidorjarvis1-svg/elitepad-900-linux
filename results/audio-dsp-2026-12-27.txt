@@ -1,0 +1,51 @@
+Audio DSP (LPE) of the Atom Z2760: powered, loaded and answering from Linux
+===========================================================================
+Date:    27 December 2026
+Machine: HP ElitePad 900 G1, Debian 13 i386, Linux 7.3.4-elitepad
+Tool:    research/audio/lpe-dsp.py (/dev/mem, one step per call)
+Image:   realtek_fw_sst.bin from the Windows driver of the device (not included)
+
+There is still NO sound. This is the DSP side only: no codec setup, no I2S, no
+stream and no ALSA driver yet.
+
+What was wrong before
+---------------------
+IRAM and DRAM of the DSP read ffffffff and no DMA to them ever finished. We used
+pm_cmd = 0x2201 (Android, Clover Trail+) to change the power islands, and the PMU
+stayed busy for good. On this machine the word is 0x201: it is what clvpep.sys
+writes on Windows, and what arch/x86/platform/intel-mid/pwr.c sends in mainline
+(CMD_SET_CFG | PM_CMD_CM_IMMEDIATE).
+
+Output
+------
+$ lpe-dsp.py nop
+PMU done in 0.6 ms
+$ lpe-dsp.py cycle
+PMU done in 0.7 ms
+off: sss 00030000 000c0000 00000000 00000000
+PMU done in 0.7 ms
+on:  sss 00000000 00000000 00000000 00000000
+$ lpe-dsp.py reset
+CSR 04830882
+$ lpe-dsp.py pattern
+20 of 20 words read back as written (IRAM and DRAM, up to the end of the image)
+$ lpe-dsp.py load realtek_fw_sst.bin
+14 blocks, 156684 words, copied in 0.22 s, 0 wrong
+$ lpe-dsp.py start
+running: CSR 04830801 ISRX 00000002 IMRX 00000000 IPCX 00000000 IPCD 802c2081
+firmware 04.05.16 (Jun 18 2013 18:49:44) answered in 12.5 ms, result 0
+
+IPCD 802c2081 is IPC_IA_FW_INIT_CMPLT (0x81) with 44 bytes in the mailbox at
+0xffff1800, laid out as struct ipc_header_fw_init of the Intel Android driver.
+Four runs out of four, each with its own power cycle and load. The first three used
+earlier scripts with the same register writes; the output above is the fourth, with
+lpe-dsp.py. No kernel warnings afterwards.
+
+Not known
+---------
+- Which step makes the RAM answer: the power cycle of LSS 8 and 25, the CSR value,
+  or both. The RAM was not read in between.
+- On 27 December the tablet locked up some minutes after a script read IRAM, DRAM
+  and other audio registers with the DSP not in reset. The Intel driver says not to
+  access that RAM before the reset, but the cause was not proven.
+- The firmware clears IMRX when it starts, so a driver has to serve the interrupt.

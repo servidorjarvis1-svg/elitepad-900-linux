@@ -25,7 +25,7 @@ Everything here was tested on real hardware. Lab notes are in Spanish (`docs/`,
 | GPU buffers in HIGHMEM | ✅ 1.4-1.7× faster, and lowmem stays free | patches 0008-0009 (`kernel/7.x/patches/lkml/`) + `powervr_sgx.highmem=1` |
 | Desktop | ✅ Xfce on X11, glamor on the SGX545 | `rootfs/desktop/` |
 | Accelerated browser | ✅ Chromium 150 on ES 3.0, no override | `chrome://gpu`: ANGLE on `PowerVR SGX545 … OpenGL ES 3.0`, compositing, raster and WebGL/WebGL2 in hardware. CSS 14.1 FPS (software 8.5), WebGL2 13.4 (software: none); the heavy-page scroll test gives 0.9 FPS because of its 3000 simultaneous CSS animations, not the GPU; a plain list of 3000 rows scrolls at 39 FPS with CPU raster and GPU compositing, now the default here (GPU raster 30, software 17; [`results/chromium-scroll-2026-12-26.txt`](results/chromium-scroll-2026-12-26.txt)); canvas 2D faster in software (21.9 vs 12.4). Firefox 153 ESR: WebGL2 6.3. WebKitGTK (luakit, surf) still works ([`results/browsers-2026-12-13.txt`](results/browsers-2026-12-13.txt), [`docs/chromium-gles3-gap.md`](docs/chromium-gles3-gap.md)) |
-| Audio (Realtek RT5640 + Intel SST DSP) | ❌ in progress | codec answers on I2C-5 `0x1c`; DSP RAM not powered yet (`docs/audio-sst-cloverview.md`) |
+| Audio (Realtek RT5640 + Intel SST DSP) | ❌ in progress | no sound yet. The DSP is powered from Linux, takes its firmware and answers in 12 ms ([`results/audio-dsp-2026-12-27.txt`](results/audio-dsp-2026-12-27.txt), `research/audio/lpe-dsp.py`); the codec answers on I2C-5 `0x1c`. Missing: codec setup, I2S and an ALSA driver |
 | Cameras (OV8830 / OV2720 via ISP2300) | ❌ | ISP firmware `shisp_css15.bin` is not in linux-firmware; mainline `atomisp` only covers ISP2400/2401 |
 | RTC | ❌ | no `/dev/rtc`; time comes from NTP |
 | Suspend / lid / deep C-states | ❌ | needs `idle=poll`; s2idle never resumes, with or without the GPU driver (`results/s2idle-*.txt`); lid handling disabled |
@@ -145,7 +145,7 @@ boot/             GRUB entry, initramfs (busybox + dropbear) init/shutdown, test
 rootfs/           mmdebstrap build + customisation, X11/lightdm/Xfce configs
 gpu/              loader and uAPI test build for powervr_sgx
 tools/sgx-ident/  read-only SGX core identification (freestanding i386)
-research/         audio DMA probes, GPIO inventory, GPU and camera plans
+research/         audio DSP bring-up and DMA probes, GPIO inventory, GPU and camera plans
 results/          benchmark runs and the kernel/GPU logs behind the fixes
 docs/             lab notes: ACPI/DSDT, audio, boot, performance, desktop
 ```

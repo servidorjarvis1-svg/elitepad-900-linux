@@ -6,6 +6,33 @@ propio, cargado por MMIO). Sin el primero no hay sonido aunque el DSP arranque;
 sin el segundo no hay procesado de voz, pero el códec puede funcionar en
 `bypass` por I2S.
 
+## Estado a 27 de diciembre de 2026: el DSP arranca
+
+Medido en la tableta con `research/audio/lpe-dsp.py`; salida en
+`results/audio-dsp-2026-12-27.txt`. **Aún no hay sonido**: faltan el códec, el
+I2S y el driver ALSA.
+
+1. PMU (`0xFF11D000`): escribir `ssc[0..3]` y después `pm_cmd = 0x201`. Contesta
+   en menos de 1 ms. Es la orden que usan `clvpep.sys` y `intel-mid/pwr.c` de
+   mainline. Con `0x2201`, la de Android para Clover Trail+, se queda ocupado
+   para siempre.
+2. Apagar y encender las islas 8 (DSP, bus de audio y banco 0 de IRAM/DRAM) y 25
+   (banco 1). Los nombres salen de `clvpep.sys`.
+3. SHIM: `CSR = 0x04830882` (reset). **Solo a partir de aquí** se puede tocar la
+   IRAM/DRAM.
+4. Copiar los 14 bloques de `realtek_fw_sst.bin` con la CPU, en palabras de 32
+   bits. No hace falta DMA.
+5. Limpiar `IPCD`, poner las máscaras de `IMRX` y arrancar: `CSR = 0x04830801`.
+6. A los 12 ms, `IPCD = 0x802C2081` (`IPC_IA_FW_INIT_CMPLT`), con la versión y el
+   resultado en el buzón, en `+0x804`.
+
+No está aislado si la memoria responde por el paso 2, por el 3 o por los dos.
+
+**Dos conclusiones anteriores de este documento eran falsas**, y las dos venían
+de tener la memoria apagada: que la CPU no puede escribir la IRAM/DRAM y que hay
+que cargar el firmware por DMA. Lo que sigue se conserva como historial; donde
+contradiga a esta sección, vale esta.
+
 ## Inventario
 
 | Pieza | Cómo se anuncia | Detalle |
@@ -61,11 +88,8 @@ Secuencia que hace la referencia Android (equivalente a `sst.c` 780-812,
    después `bypass = 0`, `mfld_strb = 1`, `run_stall = 0`, `sst_reset = 0`.
 5. Se espera el ACK de `FW_DWNL_ID` en el buzón.
 
-**Corrección importante**: la CPU no puede escribir la IRAM/DRAM del DSP (ver
-"El DMA del LPE" abajo). Copiar el firmware con `memcpy_toio` como hace el
-driver de Merrifield no funciona en Cloverview: hay que hacerlo por DMA, que es
-lo que hacen tanto el kernel Android (`use_dma = 1`, `use_lli = 1`) como el
-driver de Windows (reserva un búfer contiguo y lanza el canal).
+El driver de Windows no usa DMA en el primer arranque: copia los bloques con la
+CPU mientras el DSP está en reset. En la tableta funciona igual.
 
 ## El DMA del LPE: receta verificada
 
@@ -111,7 +135,7 @@ pero **no bloquea el bus**, así que se puede seguir leyendo por SSH: es un
 timeout, no un cuelgue. Si el canal no se libera, deshabilítalo escribiendo el
 bit de write-enable (`ChEnReg = 0x0100 | canal << 8`) antes de seguir.
 
-## Estado verificado en la tableta (y dónde se atasca)
+## Historial: el atasco de noviembre (resuelto)
 
 Verificado leyendo registros, sin cargar nada:
 
@@ -149,7 +173,7 @@ Lo siguiente a mirar, por orden, sin volver a probar el mismo registro:
 Nada de esto se ha validado todavía: no dar por bueno un método de encendido
 hasta ver el canal liberarse y `devmem` devolviendo lo escrito.
 
-## Dónde está el atasco ahora (medido)
+## Historial: lo descartado en noviembre
 
 Lo que queda por encender es la **RAM del DSP**, no el bus ni el DMAC. Descartado
 o medido, para no repetirlo:

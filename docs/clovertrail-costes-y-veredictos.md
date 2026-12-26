@@ -8,7 +8,7 @@ riesgo dominante de cada una. Resumen de lo investigado, para no repetirlo:
 |---|---|---|---|
 | GPIO `INT33B2`, I2C `INT33B1`, SDIO `INT33BB`, reset por SCU | **hecho y verificado** | — | `pinctrl-baytrail` reclama `INT33B2`: desactívalo |
 | Táctil `ATML1000`, WiFi `AR6004` | **hecho y verificado** | — | firmware del WiFi: `firmware-atheros` (hw1.3), no el del driver Windows |
-| Códec RT5640 + DSP SST | **el códec responde por I2C**; el DSP sigue sin RAM | días | encendido de la RAM del DSP (ver `audio-sst-cloverview.md`) |
+| Códec RT5640 + DSP SST | **el DSP arranca con su firmware y el códec responde por I2C**; sin sonido todavía | días | configurar el códec, el I2S y escribir el driver ALSA (ver `audio-sst-cloverview.md`) |
 | GPU PowerVR SGX545 (`8086:08cf`) | **funciona: dibuja, presenta en pantalla y reproduce vídeo** | semanas para Mesa usable | rendimiento de Mesa; sin GLES 3.0 no hay navegador acelerado |
 | Cámaras OV8830 / OV2720 | proyecto aparte | 200-390 h, 40-60 % de éxito | **el firmware del ISP no está en Linux** |
 
