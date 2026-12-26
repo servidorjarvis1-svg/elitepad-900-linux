@@ -33,5 +33,6 @@ Speed, 30,000-vertex transform feedback draw, Mvertices/s, median of 3
   32 in a loop                   1.00          0.89
 
 Still open
-  A random program with a loop times out the GPU now and then (about 1 run in 8),
-  with and without #827. The driver recovers. Not understood yet.
+  One of the random programs (no loop, no texture) times out the GPU now and then
+  when it draws 1,500 vertices, with and without #827; with 48 it never did. The
+  driver recovers. Not understood yet.
