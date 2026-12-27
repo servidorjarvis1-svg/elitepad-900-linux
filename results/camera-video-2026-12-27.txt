@@ -90,4 +90,5 @@ White screens and a lamp in front of the face, gain 151 at 100 ms. Skin, U and V
 1920x1080 without JPEG, still furniture, exposure settled: over 360 cycles per picture height
 nothing stands out from the fixed pattern (0.22 to 0.30). 1280x720 loses no visible detail.
 
-Not tested: flicker of the balance when the face moves.
+Turning or covering the face dropped the balance in a second (V +15 to +1). It now stays 8 s
+after losing the face and fades: +14 to +16 through 4 s without it.

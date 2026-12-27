@@ -9,29 +9,32 @@ YY,XX=np.mgrid[0:H//8,0:W//8].astype(np.float32)
 class Mejora:
     def __init__(s,velo=.6,abre=.9,tinte=.95,viveza=1.1,memoria=.12,nitidez=.9):
         s.nit=nitidez
-        s.velo,s.abre,s.tinte,s.mem,s.viv=velo,abre,tinte,memoria,viveza; s.y=None; s.det=None; s.n=0; s.cara=None; s.luz=None; s.hay=0.; s.lib=None; s.k=None; s.t=None; s.mov=0
+        s.velo,s.abre,s.tinte,s.mem,s.viv=velo,abre,tinte,memoria,viveza; s.y=None; s.det=None; s.n=0; s.cara=None; s.luz=None; s.hay=0.; s.vista=False; s.sin=999; s.tono=0.; s.lib=None; s.k=None; s.t=None; s.mov=0
     def busca(s,y):
         """Donde hay una cara, una vez por segundo. Solo donde: ni se reconoce ni se guarda."""
         if s.det is None: s.det=cv2.FaceDetectorYN.create(CARAS,'',(480,270),.6,.3,20)
+        s.det.setScoreThreshold(.35 if s.hay>.5 else .6)      # si ya la veia, basta con menos
         g=R(y,(480,270),interpolation=AR); g=cv2.convertScaleAbs(g); _,f=s.det.detect(cv2.merge([g,g,g]))
         if f is None: return None
         f=max(f,key=lambda x:x[2]*x[3]); return np.array([f[0]+f[2]/2,f[1]+f[3]/2,f[2],f[3]])*(160/480) if f[3]>32 else None
     def piel(s,c,frio,y):
         """la correccion que hay que sumar: en la cara, la luz que le da se equilibra para que la piel sea piel; fuera, solo el tinte frio"""
-        if s.n%10==0:
+        if s.n%(10 if s.vista else 5)==0:
             k=s.busca(s.y); s.vista=k is not None
-            if k is not None: s.cara=k if s.cara is None or s.hay<.05 else s.cara*.4+k*.6
-        s.n+=1; s.hay+=((1. if s.vista else 0.)-s.hay)*.12
+            if s.vista: s.cara=k if s.cara is None or s.sin>60 else s.cara*.4+k*.6
+        # al girarse o taparse la cara se pierde un momento: la correccion espera 8 s y luego se va despacio
+        s.n+=1; s.sin=0 if s.vista else s.sin+1; q=1. if s.sin<80 else 0.; s.hay+=(q-s.hay)*(.12 if q else .03)
         if s.cara is None or s.hay<.02: return frio
         x,yy,w,h=s.cara; d=np.hypot((XX-x)/(w*.64),(YY-yy-h*.14)/(h*.8))
         m=(np.hypot((XX-x)/(w*.45),(YY-yy)/(h*.5))<1)&(y>45)&(y<225)
-        if m.sum()>25:
+        if m.sum()>25 and s.vista:
+            s.tono=s.tono*.8+np.median(c[m],0)[1]*.2 if s.luz is not None else np.median(c[m],0)[1]
             l=np.median(y[m]); o=np.array([-9.,12.])-np.median(c[m],0); o=np.clip(o,-40,40)
             v=np.array([o[0],o[1],l],np.float32); s.luz=v if s.luz is None else s.luz*.9+v*.1
         if s.luz is None: return frio
         p=np.clip((1.75-d)/.85,0,1); p=(p*p*(3-2*p)*s.hay)[:,:,None]      # la cara entera y un borde ancho y suave
         g=(np.clip(y/s.luz[2],0,1.3)**.75)[:,:,None]*s.luz[None,None,:2]        # la luz tine en proporcion al brillo
-        a=np.clip(1-np.abs(c[:,:,1:]-np.median(c[m],0)[1] if m.sum()>25 else c[:,:,1:]*0)/50,0,1)  # lo que no tiene el color de la cara, fuera
+        a=np.clip(1-np.abs(c[:,:,1:]-s.tono)/50,0,1)  # lo que no tiene el color de la cara, fuera
         return frio*(1-p*a)+g*p*a
     def __call__(s,Y,U,V):
         w,h=W//8,H//8; f=Y.astype(np.float32); C=cv2.merge([U,V]).astype(np.float32)-128
