@@ -1,0 +1,10 @@
+[Unit]
+Description=Debian arrived: forget the attempts to come back
+RequiresMountsFor=/host
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'rm -f /host/ubuntu/friday-dev/salto-1 /host/ubuntu/friday-dev/salto-2 /host/ubuntu/friday-dev/salto-3; sync'
+
+[Install]
+WantedBy=multi-user.target

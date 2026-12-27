@@ -1,0 +1,7 @@
+#!/bin/sh
+# Reboot and stay in Windows this time. The next reboot comes back to Debian.
+set -e
+: > /host/ubuntu/friday-dev/quedarse-windows
+rm -f /host/ubuntu/friday-dev/boot-debian
+sync
+exec systemctl reboot

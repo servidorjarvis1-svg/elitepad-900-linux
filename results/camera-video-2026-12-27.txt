@@ -52,4 +52,14 @@ Correction, same day: the black level of the front sensor, with whole cells only
   The per colour values used before came from cells with 16 pixels. The noise figures
   above are from before this correction.
 
-Not tested: good light.
+Longer frames before more gain (gain_first), front, 1280x720, dim room, two rounds alike
+                              gain first     time first
+  exposure lines / gain       1714 / 248     3732 / 65      (16 is 1x)
+  temporal noise Y, 60-120    4.2 %          1.9 %
+  temporal noise Y, 20-60     17 %           7.4 %
+  points crushed to black     716            17 to 27
+  The price is 10 fps in the dark, and more blur if something moves fast.
+1920x1080 against 1280x720 scaled up, 40 frames averaged: no more real detail.
+The driver of HP in Windows, same dim room: mean 4 of 255, only the lamps are visible.
+
+Not tested: good light, blur of a person who moves.

@@ -83,6 +83,9 @@ module_param(obtest, int, 0644);
 static uint ae_target = 230000;
 module_param(ae_target, uint, 0644);
 MODULE_PARM_DESC(ae_target, "Mean of the statistics that automatic exposure looks for");
+static uint gain_first = 48;
+module_param(gain_first, uint, 0644);
+MODULE_PARM_DESC(gain_first, "Gain (16 is 1x) up to which the frame rate is kept; 255 keeps it as long as possible");
 static int show3a;
 module_param(show3a, int, 0644);
 MODULE_PARM_DESC(show3a, "Print the state of automatic exposure and white balance");
@@ -797,11 +800,18 @@ static void clv_3a(struct clv_isp *isp, struct clv_cam *cam)
 		want = 0;
 	}
 	if (ae) {
-		/* first time up to a whole frame, then gain, then longer frames */
+		unsigned int knee = clamp(gain_first, 16u, s->max_gain);
+
+		/*
+		 * Time up to a whole frame, a little gain, longer frames and only then
+		 * the rest of the gain: light has less noise than amplification.
+		 */
 		lines = clamp_t(u64, div_u64(want, 16), 4, vts - 20);
 		gain = clamp_t(u64, div_u64(want, lines), 16, s->max_gain);
-		if (gain == s->max_gain)
-			lines = clamp_t(u64, div_u64(want, gain), 4, maxl);
+		if (gain >= knee) {
+			lines = clamp_t(u64, div_u64(want, knee), lines, maxl);
+			gain = clamp_t(u64, div_u64(want, lines), knee, s->max_gain);
+		}
 	} else {
 		lines = clamp_t(u64, div_u64((u64)cam->exp_abs->cur.val * vts * s->mode->fps, 10000),
 				4, maxl);
