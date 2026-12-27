@@ -691,7 +691,7 @@ static void clv_af(struct clv_isp *isp, struct clv_cam *cam, unsigned int mean, 
  * white is 2097152. Mean wanted: 9 %, that with the gamma curve is a clear picture.
  */
 #define AE_TARGET	190000
-#define AE_WHITE	1600000
+#define AE_WHITE	500000
 
 #define GRID_COPY	(128 * 1024)
 
@@ -712,11 +712,12 @@ static void clv_3a(struct clv_isp *isp, struct clv_cam *cam)
 			u32 green = (o->awb_gr + o->awb_gb) / 2;
 
 			/*
-			 * The middle counts twice, and a lamp in the picture
-			 * no more than something white.
+			 * Whoever sits in front is in the lower middle, and often
+			 * with the lamps behind: that part counts four times, and
+			 * what is burnt anyway hardly counts.
 			 */
-			weight = x >= g->width / 4 && x < g->width * 3 / 4 &&
-				 y >= g->height / 4 ? 2 : 1;
+			weight = x >= g->width / 6 && x < g->width * 5 / 6 &&
+				 y >= g->height * 2 / 5 ? 4 : 1;
 			luma += (u64)min(o->ae_y, AE_WHITE) * weight;
 			weights += weight;
 			ar += o->awb_r;
