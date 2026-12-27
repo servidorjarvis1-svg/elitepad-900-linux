@@ -52,7 +52,6 @@ struct clv_sensor {
 	 */
 	s16 lens_r[2], lens_b[2];
 	u16 full_w, full_h;	/* the area that x refers to; 0: nothing known */
-	u16 black[4];		/* Gr, R, B, Gb: added to the black level, 64 = 1 of 1023 */
 };
 
 int clv_sensor_register(void);

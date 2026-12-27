@@ -47,4 +47,9 @@ Front at 1280x720: whole sensor scaled down against its 1296x736 mode, same dim 
   bands between rows    1.4     0.8
   Rounding the exposure to 10 ms was tried against the bands: no difference here.
 
+Correction, same day: the black level of the front sensor, with whole cells only
+  gain 64 to 248: R 16.0  Gr 16.0  Gb 16.0  B 16.0 of 1023
+  The per colour values used before came from cells with 16 pixels. The noise figures
+  above are from before this correction.
+
 Not tested: good light.

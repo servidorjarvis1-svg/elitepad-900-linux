@@ -329,7 +329,6 @@ static struct clv_sensor sensors[] = {
 		.exposure = ov2720_exposure, .max_gain = 248, .hw = &ov2720_hw,
 		.tuning = &ov2720_tuning,
 		/* measured */
-		.black = { 54, 141, 32, 147 },
 		.lens_r = { 2335, 800 }, .lens_b = { -655, 53 },
 		.full_w = 1936, .full_h = 1094,
 	},

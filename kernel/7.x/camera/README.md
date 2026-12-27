@@ -51,8 +51,12 @@ make -C /path/to/linux ARCH=i386 M=$PWD modules
 - **Order to switch off**: stop the pipe while it still has buffers, because the SP
   does not see the stop command without them; reset SP and ISP; PHY off; and only then
   the power island. Cutting the island of a running ISP hangs it until a cold reset.
-- **Black level** is 16 of 1023, but the front sensor is up to 2 higher in red and in
-  one of the greens. In the dark that alone tints the picture.
+- **Black level** is 16 of 1023 in the four colours of both sensors, as HP says. An
+  earlier version of this file gave the front sensor a different one for each colour:
+  that was wrong, see the next point.
+- **Statistics of a scaled picture**: the lower rows add 16 pixels per cell and not 256,
+  and `awb_cnt` tells. Without looking at it they seem 16 times darker, and exposure,
+  white balance and any measurement of the black level go wrong.
 - **The CSS code keeps pointers** to the settings it is given. Put them on the stack and
   the picture turns into one flat colour a few frames later.
 - **Lens of the front camera**: red falls to 57 % towards the corners. The correction was

@@ -342,14 +342,12 @@ static void clv_tune(struct clv_isp *isp, const struct clv_sensor *s)
 {
 	static const u16 saturation[5] = { 100, 100, 95, 80, 55 };
 	const struct clv_tuning *t = s->tuning;
-	const u16 *d = s->black;
 	unsigned int g = isp->sgain;
 	u16 ob = obtest >= 0 ? obtest : clv_at(t->ob, g);
 
 	isp->ob = (struct sh_css_ob_config) {
 		.mode = sh_css_ob_mode_fixed,
-		.level_gr = ob + d[0], .level_r = ob + d[1],
-		.level_b = ob + d[2], .level_gb = ob + d[3],
+		.level_gr = ob, .level_r = ob, .level_b = ob, .level_gb = ob,
 	};
 	isp->nr = (struct sh_css_nr_config) {
 		.bnr_gain = clv_at(t->bnr, g), .ynr_gain = clv_at(t->ynr, g),
@@ -603,6 +601,30 @@ static int clv_up(struct clv_isp *isp, struct clv_cam *cam)
 #define AF_STEP_FINE	16
 #define AF_WAIT_FRAMES	3	/* that the lens and the statistics need */
 
+/*
+ * When the picture is scaled down, the lower rows come from fewer pixels: awb_cnt
+ * says how many. Bring all of them to the 256 of a whole cell.
+ */
+static void clv_stats_level(struct clv_isp *isp)
+{
+	const struct sh_css_3a_grid_info *g = &isp->grid.s3a_grid;
+	struct sh_css_3a_output *o = isp->stats;
+	unsigned int i, k;
+
+	for (i = 0; i < g->width * g->height; i++, o++) {
+		if (o->awb_cnt <= 0 || o->awb_cnt >= 256)
+			continue;
+		k = 256 / o->awb_cnt;
+		o->ae_y *= k;
+		o->awb_gr *= k;
+		o->awb_r *= k;
+		o->awb_b *= k;
+		o->awb_gb *= k;
+		o->af_hpf1 *= k;
+		o->af_hpf2 *= k;
+	}
+}
+
 static u64 clv_sharpness(struct clv_isp *isp, unsigned int mean)
 {
 	const struct sh_css_3a_grid_info *g = &isp->grid.s3a_grid;
@@ -688,9 +710,9 @@ static void clv_af(struct clv_isp *isp, struct clv_cam *cam, unsigned int mean, 
 
 /*
  * The statistics are sums of 256 pixels of 13 bits, without the black level:
- * white is 2097152. Mean wanted: 9 %, that with the gamma curve is a clear picture.
+ * white is 2097152. Mean wanted: 11 %, with what is burnt cut to AE_WHITE.
  */
-#define AE_TARGET	190000
+#define AE_TARGET	230000
 #define AE_WHITE	500000
 
 #define GRID_COPY	(128 * 1024)
@@ -902,6 +924,7 @@ static int clv_thread(void *data)
 				continue;
 			sh_css_get_3a_statistics(isp->stats, isp->grid.s3a_grid.use_dmem, p);
 			sh_css_queue_buffer(pipe, SH_CSS_BUFFER_TYPE_3A_STATISTICS, p);
+			clv_stats_level(isp);
 			clv_3a(isp, cam);
 		} else if (ev == SH_CSS_EVENT_OUTPUT_FRAME_DONE) {
 			if (sh_css_dequeue_buffer(pipe, SH_CSS_BUFFER_TYPE_OUTPUT_FRAME, &p))
