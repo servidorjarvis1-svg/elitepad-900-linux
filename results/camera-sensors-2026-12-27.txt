@@ -1,0 +1,43 @@
+Both camera sensors answer on the HP ElitePad 900 G1
+====================================================
+Date:    27 December 2026
+Machine: HP ElitePad 900 G1 (Atom Z2760), Debian 13 i386, Linux 7.3.4-elitepad
+Scripts: research/camera/rear-ov8830-id.py, research/camera/front-ov2720-id.py
+
+No picture yet. This is power, clock, reset and I2C only.
+
+                    rear                front
+sensor              OV8830              OV2720
+I2C bus 4 address   0x10                0x36
+chip id (0x300A)    0x8830              0x2720
+revision register   0x302A = 0xf2       0x300C = 0x6c
+MSIC supply         0xD6                0xD7
+  before            0x24 (off)          0xc6, left untouched
+clock (SCU 0xE6)    {1, 0x07}           {2, 0x07}
+reset               GPO1 pin 81         GPO1 pin 82
+power down          -                   GPO1 pin 80, low to run
+
+Where the sequence comes from
+-----------------------------
+From ov2720.sys and ov8830.sys, the Windows drivers of the device: supply, 5 ms,
+clock, 5 ms, reset low 2 ms, reset high, 20 ms. They write 0xff to the supply
+register to turn it on and 0x24 to turn it off. The supply and clock numbers of
+each camera come from its _DSM (UUIDs 1ea54ab2-... and 8dbe2651-...).
+
+The Clover Trail+ phone code published by Intel uses 0xf6 and {n, 0x03}. It also
+warns that a wrong voltage on VPROG1 destroys the second camera of another board.
+Do not copy these values to a different device.
+
+After the tests the rear supply read 0x24 again, and the front one was still 0xc6.
+
+Side test: the microphone that only gives noise
+-----------------------------------------------
+Turning on either camera does not change it: -34 dBFS of noise, no trace of the
+1 kHz tone, which the other microphone records at -53 dBFS. The front camera was
+running with its supply at 0xc6, not at the 0xff of the Windows driver.
+
+Next
+----
+The ISP (8086:08d0, ISP2300) has to move the picture from the CSI receiver to
+memory. Mainline atomisp only covers ISP2400 and ISP2401. The plan is to start the
+raw copy of the firmware alone, without porting the whole driver.

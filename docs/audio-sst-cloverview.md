@@ -27,7 +27,8 @@ Suenan `aplay`, PulseAudio y Chromium por los altavoces; medidas en
   `DMIC2` y los dos `Stereo ADC MIX? ADC2 Switch` abiertos.
 - **Un micrófono malo.** Comparten línea de datos, uno en cada flanco del reloj. En
   esta unidad el del flanco de bajada solo da ruido (-34 dBFS) con cinco
-  velocidades de reloj. `one_mic=2` usa el otro para los dos canales.
+  velocidades de reloj. `one_mic=2` usa el otro para los dos canales. Encender cualquiera de las dos
+  cámaras no lo cambia.
 - **Canales cruzados al grabar, sin resolver.** Una vez, al arrancar reproducción y
   grabación a la vez, izquierda y derecha salieron cambiadas. Grabando solo, 10 de
   10 correctas.

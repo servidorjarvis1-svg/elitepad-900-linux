@@ -1,5 +1,9 @@
 # Plan: cámaras nativas HP ElitePad 900 G1 (Cloverview Z2760) → Frigate
 
+> **27 de diciembre de 2026.** Los dos sensores ya contestan por I2C con la secuencia
+> de encendido del driver de Windows, que no es la de los móviles de Intel que se
+> cita más abajo: ver `results/camera-sensors-2026-12-27.txt`. Falta el ISP.
+
 Fecha: 2026-11-13 · Solo investigación (no se ha tocado la tableta).
 Leyenda: **[V]** verificado con evidencia local · **[I]** inferencia razonada · **[P]** pendiente (requiere tableta/Windows)
 
