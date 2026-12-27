@@ -6,7 +6,7 @@ cv2.setNumThreads(2)
 W,H=1280,720; R=cv2.resize; AR=cv2.INTER_AREA; k3=np.ones((3,3),np.uint8); E=cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(17,17))
 B=lambda x,s:cv2.GaussianBlur(x,(0,0),s)
 class Mejora:
-    def __init__(s,velo=.6,abre=.9,tinte=.85,viveza=1.35,memoria=.12,nitidez=.9):
+    def __init__(s,velo=.6,abre=.9,tinte=.95,viveza=1.1,memoria=.12,nitidez=.9):
         s.nit=nitidez
         s.velo,s.abre,s.tinte,s.mem,s.viv=velo,abre,tinte,memoria,viveza; s.y=None; s.lib=None; s.k=None; s.t=None; s.mov=0
     def __call__(s,Y,U,V):
@@ -35,10 +35,10 @@ class Mejora:
         d=y-cv2.GaussianBlur(y,(5,5),1.1); d=np.sign(d)*np.minimum(np.maximum(np.abs(d)-1.2,0),14)*s.nit; y+=d if s.lib is None else d*(1-.7*np.minimum(s.lib,1))
         # color: sin manchas (en pequeno, respetando bordes), sin el tinte de cada zona, y apagado en lo oscuro
         c=R(s.c,(W//4,H//4),interpolation=AR); c=np.dstack([cv2.bilateralFilter(c[:,:,i],7,24,2.5) for i in (0,1)])
-        # el tinte que se quita es solo el verde de las pantallas: madera y piel se quedan como estan
-        b=R(c,(w,h),interpolation=AR); n=((q>18)&(q<185)).astype(np.float32); N=B(n,9)+.08; t=-(b[:,:,0]*.62+b[:,:,1]*.78)
-        t=B(np.clip(t,0,30)*n,9)/N; s.t=t if s.t is None else s.t*.9+t*.1
-        a=s.t*s.tinte*n; b[:,:,0]=a*.62; b[:,:,1]=a*.78
+        # el tinte que se quita es solo el frio de las pantallas, verde o cian, segun el de cada zona: madera y piel, como estan
+        b=R(c,(w,h),interpolation=AR); n=((q>18)&(q<185)).astype(np.float32); N=B(n,9)+.08
+        t=np.dstack([B(np.clip(b[:,:,i],-30,30)*n,9)/N for i in (0,1)]); s.t=t if s.t is None else s.t*.9+t*.1
+        f=np.clip(-s.t[:,:,1]/3,0,1)*n*s.tinte; b=-s.t*f[:,:,None]
         z=np.clip((e-3)/24,.25,1)*np.minimum(g,1.35); z=z*np.clip((250-q)/40,.2,1)*s.viv; T=(W//4,H//4)
         c=(c+R(b,T))*R(z,T)[:,:,None]; c=R(c,(W//2,H//2),interpolation=cv2.INTER_LINEAR)+128
         return cv2.convertScaleAbs(np.maximum(y,0)),cv2.convertScaleAbs(c[:,:,0]),cv2.convertScaleAbs(c[:,:,1])

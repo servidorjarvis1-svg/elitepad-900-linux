@@ -38,7 +38,7 @@ Comments inside are in Spanish. In order:
 2. Takes away the veil that the lamps leave: the darkest thing around each point.
 3. Opens the middle tones by the brightness around, less where it has just moved.
 4. Cleans the colour at one quarter of the size and takes away the local tint, but only
-   towards green: it comes from the screens in front, and wood and skin must stay warm.
+   where it is cold, green or cyan: it comes from the screens in front, and wood stays warm.
 
 The colour of the JPEG is BT.601. Label the H.264 with it (`setparams=range=tv:colorspace=smpte170m`)
 or browsers take 720p for BT.709 and move the colours. Do not convert: Frigate assumes 601.
