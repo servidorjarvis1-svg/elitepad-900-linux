@@ -1,0 +1,27 @@
+# Front camera on the network
+
+[go2rtc](https://github.com/AlexxIT/go2rtc) (`go2rtc_linux_i386`, tested with 1.11.0)
+serves the front camera as MJPEG, 1280x720 at 10 fps, for Frigate or any other program.
+
+- The camera opens when somebody asks for the picture and loses its power when the last
+  one leaves. Checked on the ISP: the power island is off.
+- It costs half a core of the Atom. H.264 is not possible here (7 fps).
+- This kernel has no firewall, so everything asks for a password and only
+  `/api/stream.mjpeg` exists; the rest of the API answers 404.
+- While it streams, no other program of the tablet can use that camera.
+
+Install `go2rtc` and `front-camera` in `/usr/local/bin`, `go2rtc.yaml` in
+`/etc/camera-stream/`, the unit in `/etc/systemd/system/`, and write
+`KEY=<long random text>` to `/etc/camera-stream/key.env` with mode 600.
+
+In the go2rtc section of Frigate:
+
+```yaml
+streams:
+  tablet:
+    - ffmpeg:http://frigate:{FRIGATE_TABLET_KEY}@TABLET:1984/api/stream.mjpeg?src=front#input=tablet#video=h264#raw=-g 20
+ffmpeg:
+  tablet: -hide_banner -use_wallclock_as_timestamps 1 -fflags nobuffer -flags low_delay -i {input}
+```
+
+The stream has no times of its own; without the wall clock ffmpeg takes it for 25 fps.

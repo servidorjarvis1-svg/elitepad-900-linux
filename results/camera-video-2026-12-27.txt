@@ -34,4 +34,10 @@ Focus, rear: sharpness by position of the lens
   0: 23837  128: 16805  256: 12294  384: 11493  512: 12245  768: 13650
   the driver stays at 0
 
-Not tested: good light, suspend while streaming, start after a reboot.
+After a reboot both cameras start alone and record 1920x1080.
+
+Front camera to Frigate (rootfs/camera-stream), 1280x720 MJPEG
+  342 frames in 34.1 s, 10.0 fps, longest gap 160 ms
+  camera off in Home Assistant: the ISP loses its power; on: back in seconds
+
+Not tested: good light.

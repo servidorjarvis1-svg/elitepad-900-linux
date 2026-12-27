@@ -1,0 +1,7 @@
+#!/bin/sh
+# MJPEG: the Atom only reaches 7 fps with H.264. Let the server convert it.
+D=$(grep -lx 'Front Camera' /sys/class/video4linux/*/name | head -1)
+[ -n "$D" ] || { echo "no front camera" >&2; exit 1; }
+D=/dev/$(basename "$(dirname "$D")")
+exec ffmpeg -hide_banner -loglevel error -nostdin -fflags nobuffer -f v4l2 -input_format yuv420p \
+	-video_size 1280x720 -i "$D" -an -vf fps=10 -c:v mjpeg -huffman default -q:v 5 -f mjpeg -

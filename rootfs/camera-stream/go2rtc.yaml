@@ -1,0 +1,18 @@
+# Front camera for Frigate. It is open only while somebody watches.
+# MJPEG over HTTP: over RTSP go2rtc 1.11 lost three quarters of the data.
+api:
+  listen: ":1984"
+  username: frigate
+  password: "${KEY}"
+  local_auth: true
+  allow_paths: [/api/stream.mjpeg]
+rtsp:
+  listen: ""
+webrtc:
+  listen: ""
+srtp:
+  listen: ""
+log:
+  level: info
+streams:
+  front: exec:/usr/local/bin/front-camera
