@@ -80,6 +80,9 @@ static int tune = 7;
 module_param(tune, int, 0644);
 static int obtest = -1;
 module_param(obtest, int, 0644);
+static uint ae_target = 230000;
+module_param(ae_target, uint, 0644);
+MODULE_PARM_DESC(ae_target, "Mean of the statistics that automatic exposure looks for");
 static int show3a;
 module_param(show3a, int, 0644);
 MODULE_PARM_DESC(show3a, "Print the state of automatic exposure and white balance");
@@ -710,9 +713,8 @@ static void clv_af(struct clv_isp *isp, struct clv_cam *cam, unsigned int mean, 
 
 /*
  * The statistics are sums of 256 pixels of 13 bits, without the black level:
- * white is 2097152. Mean wanted: 11 %, with what is burnt cut to AE_WHITE.
+ * white is 2097152. What is burnt is cut to AE_WHITE before the mean, see ae_target.
  */
-#define AE_TARGET	230000
 #define AE_WHITE	500000
 
 #define GRID_COPY	(128 * 1024)
@@ -785,7 +787,7 @@ static void clv_3a(struct clv_isp *isp, struct clv_cam *cam)
 
 	if (ae) {
 		ev = (u64)isp->lines * isp->sgain;
-		want = div_u64(ev * AE_TARGET, max(mean, 1u));
+		want = div_u64(ev * ae_target, max(mean, 1u));
 		want = clamp(want, ev / 4, ev * 4);
 		/* leave a dead band, and go only part of the way */
 		if (abs_diff(want, ev) * 10 < ev)
