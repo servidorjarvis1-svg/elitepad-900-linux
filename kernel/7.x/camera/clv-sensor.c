@@ -15,6 +15,7 @@
 #include <linux/module.h>
 
 #include "clv-sensor.h"
+#include "clv-tuning.h"
 #include "clv-ov2720.h"
 #include "clv-ov8830.h"
 
@@ -118,8 +119,73 @@ static int clv_table(struct clv_sensor *s, const struct clv_reg *r, unsigned int
 	return 0;
 }
 
+/* ---- lens: AD5823 ---- */
+
+#define VCM_MODE	0x02
+#define VCM_MOVE_TIME	0x03
+#define VCM_CODE_MSB	0x04
+#define VCM_RING_CTRL	BIT(2)
+#define VCM_CODE_LSB	0x05
+
+static int vcm_write(struct clv_sensor *s, u8 reg, u8 val)
+{
+	u8 b[2] = { reg, val };
+	struct i2c_msg m = { .addr = s->vcm, .len = 2, .buf = b };
+	int n = i2c_transfer(s->client->adapter, &m, 1);
+
+	return n == 1 ? 0 : n < 0 ? n : -EIO;
+}
+
+static int vcm_read(struct clv_sensor *s, u8 reg)
+{
+	u8 v;
+	struct i2c_msg m[2] = {
+		{ .addr = s->vcm, .len = 1, .buf = &reg },
+		{ .addr = s->vcm, .len = 1, .buf = &v, .flags = I2C_M_RD },
+	};
+	int n = i2c_transfer(s->client->adapter, m, 2);
+
+	return n == 2 ? v : n < 0 ? n : -EIO;
+}
+
+int clv_sensor_focus(struct clv_sensor *s, int pos)
+{
+	int err;
+
+	if (!s->vcm || !s->powered)
+		return -ENODEV;
+	pos = clamp(pos, 0, 1023);
+	err = vcm_write(s, VCM_CODE_MSB, VCM_RING_CTRL | pos >> 8);
+	err = err ?: vcm_write(s, VCM_CODE_LSB, pos);
+	if (!err)
+		s->focus = pos;
+	return err;
+}
+
+/* the same settings as the Windows driver */
+static void vcm_init(struct clv_sensor *s)
+{
+	int v = vcm_read(s, VCM_MODE);
+
+	if (v < 0 || vcm_write(s, VCM_MODE, (v & 0xc3) | 0x03) ||
+	    vcm_write(s, VCM_MOVE_TIME, 0xa4) || clv_sensor_focus(s, 0))
+		dev_warn(&s->client->dev, "no answer from the lens\n");
+}
+
+/* slowly: without current the lens falls to its stop and clicks */
+static void vcm_park(struct clv_sensor *s)
+{
+	while (s->focus > 0) {
+		if (clv_sensor_focus(s, s->focus - 32))
+			break;
+		usleep_range(1000, 1500);
+	}
+}
+
 static void clv_power_off(struct clv_sensor *s)
 {
+	if (s->vcm)
+		vcm_park(s);
 	clv_osc(s->hw->osc, false);
 	msleep(5);
 	gpiod_set_raw_value_cansleep(s->reset, 0);
@@ -168,6 +234,8 @@ int clv_sensor_power(struct clv_sensor *s, bool on)
 		err = -ENODEV;
 		goto off;
 	}
+	if (s->vcm)
+		vcm_init(s);
 	return 0;
 off:
 	clv_power_off(s);
@@ -250,6 +318,8 @@ static struct clv_sensor sensors[] = {
 		.modes = ov8830_modes, .nmodes = ARRAY_SIZE(ov8830_modes),
 		.init = ov8830_basic, .ninit = ARRAY_SIZE(ov8830_basic),
 		.exposure = ov8830_exposure, .max_gain = 255, .hw = &ov8830_hw,
+		.tuning = &ov8830_tuning,
+		.vcm = 0x0c,
 	},
 	{
 		.name = "ov2720", .id = 0x2720, .port = 1, .lanes = 1,
@@ -257,6 +327,11 @@ static struct clv_sensor sensors[] = {
 		.modes = ov2720_modes, .nmodes = ARRAY_SIZE(ov2720_modes),
 		.init = ov2720_init, .ninit = ARRAY_SIZE(ov2720_init),
 		.exposure = ov2720_exposure, .max_gain = 248, .hw = &ov2720_hw,
+		.tuning = &ov2720_tuning,
+		/* measured */
+		.black = { 54, 141, 32, 147 },
+		.lens_r = { 2335, 800 }, .lens_b = { -655, 53 },
+		.full_w = 1936, .full_h = 1094,
 	},
 };
 

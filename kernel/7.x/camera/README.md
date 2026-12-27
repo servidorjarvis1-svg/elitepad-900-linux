@@ -8,7 +8,9 @@ shows them as two normal V4L2 cameras:
 | Front Camera | OV2720, 2 MP | CSI-2, 1 lane |
 | Rear Camera | OV8830, 8 MP | CSI-2, 4 lanes |
 
-YUYV, NV12 and YUV420, from 320x240 to 1280x720. Tested on 7.3.4, i386.
+YUYV, NV12 and YUV420, from 320x240 to 1920x1080, and 3264x2448 (15 fps) on the
+rear one. Automatic exposure, white balance and, on the rear camera, focus. Works
+with ffmpeg and Chromium. Tested on 7.3.4, i386.
 
 ## What comes from where
 
@@ -18,6 +20,8 @@ YUYV, NV12 and YUV420, from 320x240 to 1280x720. Tested on 7.3.4, i386.
 - **OV8830 settings**: from the driver Intel published for Clover Trail+ phones.
 - **OV2720 settings**: from the Windows driver of the tablet. They are not included;
   `ov2720-tables.py` writes the header from your own `ov2720.sys`.
+- **Image settings** (noise, sharpness, black level, colour): from the `.prm` files
+  that HP installs next to its drivers. Not included; `tuning.py` writes the header.
 - **Power sequence** of the sensors: worked out from the Windows drivers of HP. The
   phones use other values. **Do not use this on another tablet without checking
   them: a wrong voltage can destroy a sensor.**
@@ -35,6 +39,7 @@ The kernel tree needs `MEDIA_SUPPORT=m`, `MEDIA_CAMERA_SUPPORT=y`,
 ```sh
 ./fetch.sh
 ./ov2720-tables.py /path/to/ov2720.sys > clv-ov2720.h
+./tuning.py Preview_UserParameter_OV8830_*.prm Preview_UserParameter_OV2720_*.prm > clv-tuning.h
 make -C /path/to/linux ARCH=i386 M=$PWD modules
 ```
 
@@ -46,14 +51,25 @@ make -C /path/to/linux ARCH=i386 M=$PWD modules
 - **Order to switch off**: stop the pipe while it still has buffers, because the SP
   does not see the stop command without them; reset SP and ISP; PHY off; and only then
   the power island. Cutting the island of a running ISP hangs it until a cold reset.
-- **Black level** is 16 of 1023 in both sensors. Subtract more and all is black.
+- **Black level** is 16 of 1023, but the front sensor is up to 2 higher in red and in
+  one of the greens. In the dark that alone tints the picture.
+- **The CSS code keeps pointers** to the settings it is given. Put them on the stack and
+  the picture turns into one flat colour a few frames later.
+- **Lens of the front camera**: red falls to 57 % towards the corners. The correction was
+  measured from the statistics of the ISP, not taken from HP, on one tablet.
+- **Lens motor of the rear camera**: AD5823 at 0x0c. Take it back slowly before
+  switching off.
+- **Memory**: a 32-bit kernel has 120 MB of vmalloc space. The driver limits the buffers
+  of the programs and reads the pictures page by page.
+- `ov8830.sys` can also *write* the one-time memory of the sensor (0x3d80). This driver
+  never does.
 
 ## Not done
 
-- More than 1280x720: the preview pipe does not go further. It needs the video or the
-  capture pipe.
-- Autofocus of the rear camera, and the flash.
+- The flash (LM3554).
+- Lens correction of the rear camera: it could not be measured without light.
 - Interrupts: the events are polled from a thread while streaming.
 - One camera at a time.
-- Colour and focus have not been judged with good light yet.
+- Tested only indoors with little light. The focus finds a clear maximum, but nobody has
+  looked at a well lit picture of the rear camera yet.
 - Suspend while streaming has not been tested.

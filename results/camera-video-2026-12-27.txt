@@ -1,20 +1,37 @@
 Cameras of the HP ElitePad 900 G1 with clv-isp, 2026-12-27
-Debian 13 i386, kernel 7.3.4. Room almost dark.
+Debian 13 i386, kernel 7.3.4. Dim room; the rear camera almost in the dark.
 
 Sizes and formats, 6 frames each with ffmpeg
-  front  YUYV 1280x720 640x480 640x360 320x240, NV12 and YUV420 1280x720   all right
-  rear   the same                                                         all right
-  1920x1080 and 1600x1200: not possible with the preview pipe, not offered
+  front  YUYV 1920x1080 1280x720 640x480 640x360 320x240             all right
+  rear   the same, and 1600x1200 and 3264x2448                       all right
+  both   NV12 and YUV420, 1280x720 and 1920x1080                     all right
 
 Speed, front, 1280x720 YUYV
   fixed exposure          20 frames in 664 ms, 30 fps
   automatic, in the dark  10 fps, the frames get longer to collect light
 
-3 minutes without stopping, front, automatic exposure
+3 minutes without stopping, front, automatic exposure (earlier version, 720p)
   1808 frames, longest gap 106 ms, no gap above 1.6 times the median
   processor time of the driver thread: 4 %
 
-Open, 5 frames, close, changing camera every time
-  40 of 40 right, no kernel messages, no memory lost, ISP without power at the end
+Open, 5 frames, close, changing camera every time (one in four at 8 MP)
+  40 of 40 right, no kernel messages, ISP without power at the end
 
-Not tested: colour and focus with good light, suspend, start after a reboot.
+Chromium, getUserMedia
+  front  1280x720 27.2 fps   1920x1080 19.0 fps
+  rear   1280x720  6.5 fps   1920x1080  6.4 fps   (dark: long frames)
+
+Noise in flat areas, front, 1920x1080, standard deviation of 8 bits
+                               Y     Cb    Cr
+  defaults of the CSS code   17.3   5.7   8.0
+  settings of HP, by gain     6.3   5.6   5.0
+  (not the same exposure in both)
+
+Lens, front: slope of log(R/G) from the centre to the corner
+  before -0.57   after -0.02
+
+Focus, rear: sharpness by position of the lens
+  0: 23837  128: 16805  256: 12294  384: 11493  512: 12245  768: 13650
+  the driver stays at 0
+
+Not tested: good light, suspend while streaming, start after a reboot.

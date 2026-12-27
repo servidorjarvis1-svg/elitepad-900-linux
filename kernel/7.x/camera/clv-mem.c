@@ -30,7 +30,6 @@ struct clv_bo {
 	struct list_head node;
 	u32 first;			/* page number in the ISP */
 	unsigned int n;
-	void *kaddr;
 	struct page **pages;
 };
 
@@ -61,43 +60,47 @@ static struct clv_bo *clv_find(u32 vaddr)
 	return NULL;
 }
 
-void *clv_mem_kaddr(u32 vaddr, size_t *left)
+enum clv_op { CLV_LOAD, CLV_STORE, CLV_SET };
+
+/*
+ * Page by page and without a permanent mapping: a picture of 8 MP needs 16 MB in
+ * a row, and a 32-bit kernel does not have many of those.
+ */
+static void clv_access(u32 vaddr, void *data, u8 val, size_t size, enum clv_op op)
 {
 	struct clv_bo *bo;
 	unsigned long flags;
-	void *p = NULL;
+	size_t off = 0;
 
 	spin_lock_irqsave(&bo_lock, flags);
 	bo = clv_find(vaddr);
-	if (bo) {
-		size_t off = vaddr - (bo->first << PAGE_SHIFT);
-
-		p = bo->kaddr + off;
-		if (left)
-			*left = ((size_t)bo->n << PAGE_SHIFT) - off;
-	}
 	spin_unlock_irqrestore(&bo_lock, flags);
-	return p;
-}
-
-static void *clv_range(u32 vaddr, size_t size, const char *what)
-{
-	size_t left = 0;
-	void *p = clv_mem_kaddr(vaddr, &left);
-
-	if (!p || left < size) {
-		pr_err_ratelimited("clv-isp: %s outside of a buffer: %08x + %zu\n", what, vaddr, size);
-		return NULL;
+	if (bo)
+		off = vaddr - (bo->first << PAGE_SHIFT);
+	if (!bo || off + size > (size_t)bo->n << PAGE_SHIFT) {
+		pr_err_ratelimited("clv-isp: access %d outside of a buffer: %08x + %zu\n",
+				   op, vaddr, size);
+		return;
 	}
-	return p;
-}
+	while (size) {
+		size_t in = offset_in_page(off), len = min_t(size_t, size, PAGE_SIZE - in);
+		u8 *map = kmap_local_page(bo->pages[off >> PAGE_SHIFT]), *p = map + in;
 
-void clv_mem_sync(u32 vaddr, size_t size)
-{
-	void *p = clv_range(vaddr, size, "sync");
-
-	if (p)
-		clflush_cache_range(p, size);
+		clflush_cache_range(p, len);
+		if (op == CLV_LOAD)
+			memcpy(data, p, len);
+		else if (op == CLV_STORE)
+			memcpy(p, data, len);
+		else
+			memset(p, val, len);
+		if (op != CLV_LOAD)
+			clflush_cache_range(p, len);
+		kunmap_local(map);
+		if (data)
+			data += len;
+		off += len;
+		size -= len;
+	}
 }
 
 static int clv_map(struct clv_bo *bo)
@@ -142,8 +145,6 @@ static void clv_bo_release(struct clv_bo *bo)
 	unsigned int i;
 
 	clv_unmap(bo);
-	if (bo->kaddr)
-		vunmap(bo->kaddr);
 	for (i = 0; i < bo->n; i++)
 		if (bo->pages[i])
 			__free_page(bo->pages[i]);
@@ -157,6 +158,7 @@ hrt_vaddress mmgr_alloc_attr(const size_t size, const uint16_t attribute)
 	unsigned int n = PAGE_ALIGN(size) >> PAGE_SHIFT, i;
 	unsigned long first, flags;
 	struct clv_bo *bo;
+	void *p;
 
 	if (!l1 || !n)
 		return mmgr_NULL;
@@ -181,11 +183,10 @@ hrt_vaddress mmgr_alloc_attr(const size_t size, const uint16_t attribute)
 		bo->pages[i] = alloc_page(GFP_KERNEL | __GFP_HIGHMEM | __GFP_ZERO);
 		if (!bo->pages[i])
 			goto release;
+		p = kmap_local_page(bo->pages[i]);
+		clflush_cache_range(p, PAGE_SIZE);
+		kunmap_local(p);
 	}
-	bo->kaddr = vmap(bo->pages, n, VM_MAP, PAGE_KERNEL);
-	if (!bo->kaddr)
-		goto release;
-	clflush_cache_range(bo->kaddr, n << PAGE_SHIFT);
 	if (clv_map(bo))
 		goto release;
 	spin_lock_irqsave(&bo_lock, flags);
@@ -226,13 +227,7 @@ void mmgr_free(hrt_vaddress vaddr)
 
 void mmgr_set(hrt_vaddress vaddr, const uint8_t data, const size_t size)
 {
-	void *p = clv_range(vaddr, size, "set");
-
-	if (!p)
-		return;
-	clflush_cache_range(p, size);
-	memset(p, data, size);
-	clflush_cache_range(p, size);
+	clv_access(vaddr, NULL, data, size, CLV_SET);
 }
 
 void mmgr_clear(hrt_vaddress vaddr, const size_t size)
@@ -242,23 +237,12 @@ void mmgr_clear(hrt_vaddress vaddr, const size_t size)
 
 void mmgr_load(const hrt_vaddress vaddr, void *data, const size_t size)
 {
-	void *p = clv_range(vaddr, size, "load");
-
-	if (!p)
-		return;
-	clflush_cache_range(p, size);
-	memcpy(data, p, size);
+	clv_access(vaddr, data, 0, size, CLV_LOAD);
 }
 
 void mmgr_store(const hrt_vaddress vaddr, const void *data, const size_t size)
 {
-	void *p = clv_range(vaddr, size, "store");
-
-	if (!p)
-		return;
-	clflush_cache_range(p, size);
-	memcpy(p, data, size);
-	clflush_cache_range(p, size);
+	clv_access(vaddr, (void *)data, 0, size, CLV_STORE);
 }
 
 hrt_vaddress mmgr_malloc(const size_t size)

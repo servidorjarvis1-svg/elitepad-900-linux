@@ -1,6 +1,7 @@
 css/
 clv-access.c
 clv-ov2720.h
+clv-tuning.h
 *.o
 *.ko
 *.mod

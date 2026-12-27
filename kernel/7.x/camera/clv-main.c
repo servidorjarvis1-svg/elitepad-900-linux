@@ -8,6 +8,7 @@
  *
  * The events of the firmware are polled from a thread while streaming.
  */
+#include <linux/debugfs.h>
 #include <linux/delay.h>
 #include <linux/firmware.h>
 #include <linux/io.h>
@@ -63,11 +64,22 @@
 #define RX_IRQ_ENABLE		0x08
 
 #define NBUF			4
+#define LENS_W			33
+#define LENS_H			19
 #define STALL_MS		3000
+/*
+ * There are only 120 MB of vmalloc space for the whole kernel. Programs that ask
+ * for 32 buffers of 4 MB would leave it without any.
+ */
+#define MAX_BUFFER_BYTES	(32u << 20)
 
 static int trace;
 module_param(trace, int, 0644);
 MODULE_PARM_DESC(trace, "Print the messages of the CSS code");
+static int tune = 7;
+module_param(tune, int, 0644);
+static int obtest = -1;
+module_param(obtest, int, 0644);
 static int show3a;
 module_param(show3a, int, 0644);
 MODULE_PARM_DESC(show3a, "Print the state of automatic exposure and white balance");
@@ -78,6 +90,7 @@ struct clv_size {
 	u32 width, height;
 	u8 mode;		/* of the sensor */
 	u16 crop_w, crop_h;	/* centre of the sensor image that is used */
+	bool still;		/* capture pipe: large and slower */
 };
 
 struct clv_cam {
@@ -86,7 +99,7 @@ struct clv_cam {
 	struct video_device vdev;
 	struct vb2_queue queue;
 	struct v4l2_ctrl_handler ctrls;
-	struct v4l2_ctrl *exp_auto, *exp_abs, *gain, *awb;
+	struct v4l2_ctrl *exp_auto, *exp_abs, *gain, *awb, *af, *focus;
 	struct list_head bufs;
 	spinlock_t buf_lock;
 	const struct clv_size *sizes;
@@ -110,15 +123,37 @@ struct clv_isp {
 
 	struct sh_css_frame_info info;
 	struct sh_css_grid_info grid;
+	enum sh_css_pipe_id pipe;
+	unsigned int nbuf;
 	struct sh_css_frame *frame[NBUF];
+	struct sh_css_frame *vf[NBUF];	/* the capture pipe wants a small one too */
 	union sh_css_s3a_data s3a[NBUF];
 	struct sh_css_dis_data dis[NBUF];
 	bool stats_ok[NBUF];
 	struct sh_css_3a_output *stats;
+	struct sh_css_3a_output *grid_copy;	/* last statistics, for calibration */
+	struct debugfs_blob_wrapper blob;
+	struct dentry *dbgdir;
 
 	/* automatic exposure and white balance */
 	unsigned int lines, sgain, settle;
+
+	/* autofocus */
+	enum { AF_WAIT, AF_COARSE, AF_FINE, AF_DONE } af;
+	int af_pos, af_best, af_frames;
+	u64 af_max, af_min, af_locked;
 	unsigned int wb_r, wb_b;	/* 1.0 = 4096 */
+
+	/* the CSS code keeps pointers to these */
+	struct sh_css_wb_config wb;
+	struct sh_css_ob_config ob;
+	struct sh_css_nr_config nr;
+	struct sh_css_ee_config ee;
+	struct sh_css_dp_config dp;
+	struct sh_css_gc_config gc;
+	struct sh_css_cc_config cc;
+	struct sh_css_shading_table shading;
+	u16 shading_data[SH_CSS_SC_NUM_COLORS][LENS_W * LENS_H];
 };
 
 struct clv_buffer {
@@ -280,24 +315,109 @@ static int clv_power_on(struct clv_isp *isp)
 
 static void clv_wb(struct clv_isp *isp)
 {
+	/* no gain under 1.0: the burnt areas would take the colour of the others */
+	unsigned int low = min3(isp->wb_r, isp->wb_b, 4096u);
+
 	/* 2.14 */
-	struct sh_css_wb_config wb = {
+	isp->wb = (struct sh_css_wb_config) {
 		.integer_bits = 2,
-		.gr = 16384, .gb = 16384,
-		.r = min(isp->wb_r * 4, 65535u),
-		.b = min(isp->wb_b * 4, 65535u),
+		.gr = min(4096u * 16384 / low, 65535u),
+		.r = min(isp->wb_r * 16384 / low, 65535u),
+		.b = min(isp->wb_b * 16384 / low, 65535u),
 	};
 
-	sh_css_set_wb_config(&wb);
+	isp->wb.gb = isp->wb.gr;
+	sh_css_set_wb_config(&isp->wb);
+}
+
+static u16 clv_at(const u16 *t, unsigned int gain)
+{
+	unsigned int g = clamp(gain, 16u, 256u), i = min(ilog2(g / 16), 3), base = 16 << i;
+
+	return t[i] + ((int)t[i + 1] - t[i]) * (int)(g - base) / (int)base;
+}
+
+/* noise reduction, sharpness and black level for the current gain */
+static void clv_tune(struct clv_isp *isp, const struct clv_sensor *s)
+{
+	static const u16 saturation[5] = { 100, 100, 95, 80, 55 };
+	const struct clv_tuning *t = s->tuning;
+	const u16 *d = s->black;
+	unsigned int g = isp->sgain;
+	u16 ob = obtest >= 0 ? obtest : clv_at(t->ob, g);
+
+	isp->ob = (struct sh_css_ob_config) {
+		.mode = sh_css_ob_mode_fixed,
+		.level_gr = ob + d[0], .level_r = ob + d[1],
+		.level_b = ob + d[2], .level_gb = ob + d[3],
+	};
+	isp->nr = (struct sh_css_nr_config) {
+		.bnr_gain = clv_at(t->bnr, g), .ynr_gain = clv_at(t->ynr, g),
+		.direction = clv_at(t->dir, g),
+		.threshold_cb = clv_at(t->cb, g), .threshold_cr = clv_at(t->cr, g),
+	};
+	isp->ee = (struct sh_css_ee_config) {
+		.gain = clv_at(t->ee, g), .threshold = clv_at(t->ee_noise, g),
+		.detail_gain = clv_at(t->ee_detail, g),
+	};
+	isp->dp = (struct sh_css_dp_config) {
+		.threshold = clv_at(t->dp_thres, g), .gain = clv_at(t->dp_gain, g),
+	};
+
+	/*
+	 * L C1 C2 of the demosaic to YCbCr: matrix of HP for both sensors. Little
+	 * light leaves more noise than colour, so take the colour down with it.
+	 */
+	isp->cc = (struct sh_css_cc_config) {
+		.fraction_bits = 8,
+		.matrix = { 256, 30, 121, 0, -374, -342, 0, -672, 302 },
+	};
+	for (int i = 3; i < 9; i++)
+		isp->cc.matrix[i] = isp->cc.matrix[i] * (int)clv_at(saturation, g) / 100;
+	sh_css_set_cc_config(&isp->cc);
+	sh_css_set_ob_config(&isp->ob);
+	sh_css_set_nr_config(&isp->nr);
+	sh_css_set_ee_config(&isp->ee);
+	sh_css_set_dp_config(&isp->dp);
+}
+
+static void clv_lens(struct clv_isp *isp, const struct clv_sensor *s)
+{
+	struct sh_css_shading_table *t = &isp->shading;
+	int x, y, i;
+
+	if (!s->full_w) {
+		sh_css_set_shading_table(NULL);
+		return;
+	}
+	t->sensor_width = s->full_w;
+	t->sensor_height = s->full_h;
+	t->width = LENS_W;
+	t->height = LENS_H;
+	t->fraction_bits = 12;
+	for (i = 0; i < SH_CSS_SC_NUM_COLORS; i++)
+		t->data[i] = isp->shading_data[i];
+	for (y = 0; y < LENS_H; y++) {
+		for (x = 0; x < LENS_W; x++) {
+			int dx = (2 * x - (LENS_W - 1)) * s->full_w / (LENS_W - 1);
+			int dy = (2 * y - (LENS_H - 1)) * s->full_h / (LENS_H - 1);
+			int d = div_u64((u64)(dx * dx + dy * dy) * 4096,
+					s->full_w * s->full_w + s->full_h * s->full_h);
+			int d2 = d * d / 4096;
+
+			i = y * LENS_W + x;
+			t->data[SH_CSS_SC_COLOR_GR][i] = 4096;
+			t->data[SH_CSS_SC_COLOR_GB][i] = 4096;
+			t->data[SH_CSS_SC_COLOR_R][i] = 4096 + (s->lens_r[0] * d + s->lens_r[1] * d2) / 4096;
+			t->data[SH_CSS_SC_COLOR_B][i] = 4096 + (s->lens_b[0] * d + s->lens_b[1] * d2) / 4096;
+		}
+	}
+	sh_css_set_shading_table(t);
 }
 
 static int clv_css_up(struct clv_isp *isp)
 {
-	/* both sensors put black at 16 of 1023; more than that and all is black */
-	static const struct sh_css_ob_config ob = {
-		.mode = sh_css_ob_mode_fixed,
-		.level_gr = 1024, .level_r = 1024, .level_b = 1024, .level_gb = 1024,
-	};
+	const struct clv_tuning *t = isp->active->sensor->tuning;
 	struct sh_css_env env = sh_css_default_env();
 
 	env.sh_env.alloc = clv_alloc;
@@ -315,8 +435,17 @@ static int clv_css_up(struct clv_isp *isp)
 		sh_css_set_dtrace_level(SH_DBG_ERROR);
 	sh_css_set_stop_timeout(300000);
 	sh_css_set_zoom_factor(64, 64);
-	sh_css_set_ob_config(&ob);
+	if (tune & 1) {
+		isp->gc.gain_k1 = t->gc_k1;
+		isp->gc.gain_k2 = t->gc_k2;
+		sh_css_set_gc_config(&isp->gc);
+	}
+	if (tune & 2)
+		sh_css_set_macc_table(&t->macc);
+	clv_tune(isp, isp->active->sensor);
 	clv_wb(isp);
+	if (tune & 4)
+		clv_lens(isp, isp->active->sensor);
 	return 0;
 }
 
@@ -330,6 +459,9 @@ static void clv_css_down(struct clv_isp *isp)
 		if (isp->frame[i])
 			sh_css_frame_free(isp->frame[i]);
 		isp->frame[i] = NULL;
+		if (isp->vf[i])
+			sh_css_frame_free(isp->vf[i]);
+		isp->vf[i] = NULL;
 		if (isp->stats_ok[i])
 			sh_css_free_stat_buffers(&isp->s3a[i], &isp->dis[i]);
 		isp->stats_ok[i] = false;
@@ -368,6 +500,8 @@ static int clv_pipe_up(struct clv_isp *isp, struct clv_cam *cam)
 	struct clv_sensor *s = cam->sensor;
 	const struct clv_size *z = cam->size;
 	const struct clv_mode *m = &s->modes[z->mode];
+	enum sh_css_frame_format css = clv_formats[clv_format(cam->fmt.pixelformat)].css;
+	struct sh_css_frame_info vf_info;
 	int i;
 
 	sh_css_input_set_mode(SH_CSS_INPUT_MODE_SENSOR);
@@ -378,10 +512,20 @@ static int clv_pipe_up(struct clv_isp *isp, struct clv_cam *cam)
 	sh_css_input_set_format(SH_CSS_INPUT_FORMAT_RAW_10);
 	sh_css_input_set_binning_factor(1);
 	TRY(sh_css_input_set_effective_resolution(z->crop_w, z->crop_h));
-	TRY(sh_css_preview_configure_output(z->width, z->height, 0,
-					    clv_formats[clv_format(cam->fmt.pixelformat)].css));
-	TRY(sh_css_preview_get_output_frame_info(&isp->info));
-	TRY(sh_css_preview_get_grid_info(&isp->grid));
+	isp->pipe = z->still ? SH_CSS_CAPTURE_PIPELINE : SH_CSS_PREVIEW_PIPELINE;
+	isp->nbuf = z->still ? 2 : NBUF;
+	if (z->still) {
+		sh_css_capture_set_mode(SH_CSS_CAPTURE_MODE_PRIMARY);
+		TRY(sh_css_capture_configure_output(z->width, z->height, 0, css));
+		TRY(sh_css_capture_configure_viewfinder(640, 480, 0, SH_CSS_FRAME_FORMAT_NV12));
+		TRY(sh_css_capture_get_output_frame_info(&isp->info));
+		TRY(sh_css_capture_get_viewfinder_frame_info(&vf_info));
+		TRY(sh_css_capture_get_grid_info(&isp->grid));
+	} else {
+		TRY(sh_css_preview_configure_output(z->width, z->height, 0, css));
+		TRY(sh_css_preview_get_output_frame_info(&isp->info));
+		TRY(sh_css_preview_get_grid_info(&isp->grid));
+	}
 	if (isp->info.width != z->width || isp->info.height != z->height) {
 		dev_err(&isp->pdev->dev, "the ISP gives %ux%u\n", isp->info.width, isp->info.height);
 		return -EIO;
@@ -390,18 +534,23 @@ static int clv_pipe_up(struct clv_isp *isp, struct clv_cam *cam)
 			      sizeof(*isp->stats), GFP_KERNEL);
 	if (!isp->stats)
 		return -ENOMEM;
-	for (i = 0; i < NBUF; i++) {
+	for (i = 0; i < isp->nbuf; i++) {
 		TRY(sh_css_frame_allocate_from_info(&isp->frame[i], &isp->info));
+		if (z->still)
+			TRY(sh_css_frame_allocate_from_info(&isp->vf[i], &vf_info));
 		TRY(sh_css_allocate_stat_buffers_from_info(&isp->s3a[i], &isp->dis[i], &isp->grid));
 		isp->stats_ok[i] = true;
 	}
 	isp->started = true;
-	TRY(sh_css_start(SH_CSS_PREVIEW_PIPELINE));
-	for (i = 0; i < NBUF; i++) {
-		TRY(sh_css_queue_buffer(SH_CSS_PREVIEW_PIPELINE, SH_CSS_BUFFER_TYPE_OUTPUT_FRAME,
+	TRY(sh_css_start(isp->pipe));
+	for (i = 0; i < isp->nbuf; i++) {
+		TRY(sh_css_queue_buffer(isp->pipe, SH_CSS_BUFFER_TYPE_OUTPUT_FRAME,
 					isp->frame[i]));
+		if (z->still)
+			TRY(sh_css_queue_buffer(isp->pipe, SH_CSS_BUFFER_TYPE_VF_OUTPUT_FRAME,
+						isp->vf[i]));
 		if (isp->grid.s3a_grid.enable)
-			TRY(sh_css_queue_buffer(SH_CSS_PREVIEW_PIPELINE,
+			TRY(sh_css_queue_buffer(isp->pipe,
 						SH_CSS_BUFFER_TYPE_3A_STATISTICS, &isp->s3a[i]));
 	}
 	sh_css_update_isp_params();
@@ -414,7 +563,8 @@ static void clv_down(struct clv_isp *isp, struct clv_cam *cam)
 	int err = 0;
 
 	if (isp->started)
-		err = sh_css_preview_stop();
+		err = isp->pipe == SH_CSS_CAPTURE_PIPELINE ? sh_css_capture_stop() :
+							     sh_css_preview_stop();
 	if (err)
 		dev_dbg(&isp->pdev->dev, "stop %d\n", err);
 	if (cam->sensor->powered)
@@ -439,9 +589,99 @@ static int clv_up(struct clv_isp *isp, struct clv_cam *cam)
 	err = err ?: s->exposure(s, isp->lines, isp->sgain);
 	err = err ?: clv_pipe_up(isp, cam);
 	isp->settle = 4;
+	isp->af = AF_WAIT;
+	isp->af_frames = 15;	/* first the exposure */
 	if (err)
 		clv_down(isp, cam);
 	return err;
+}
+
+/* ---- autofocus by contrast ---- */
+
+#define AF_NEAR		832
+#define AF_STEP		64
+#define AF_STEP_FINE	16
+#define AF_WAIT_FRAMES	3	/* that the lens and the statistics need */
+
+static u64 clv_sharpness(struct clv_isp *isp, unsigned int mean)
+{
+	const struct sh_css_3a_grid_info *g = &isp->grid.s3a_grid;
+	unsigned int x, y;
+	u64 sum = 0;
+
+	/* the middle third counts */
+	for (y = g->height / 3; y < g->height * 2 / 3; y++)
+		for (x = g->width / 3; x < g->width * 2 / 3; x++)
+			sum += abs(isp->stats[y * g->width + x].af_hpf1);
+	return div_u64(sum * 1024, mean + 1000);
+}
+
+static void clv_af(struct clv_isp *isp, struct clv_cam *cam, unsigned int mean, bool steady)
+{
+	struct clv_sensor *s = cam->sensor;
+	u64 v;
+
+	if (!s->vcm)
+		return;
+	if (!cam->af->cur.val) {
+		if (s->focus != cam->focus->cur.val)
+			clv_sensor_focus(s, cam->focus->cur.val);
+		isp->af = AF_WAIT;
+		return;
+	}
+	v = clv_sharpness(isp, mean);
+	if (show3a)
+		dev_info(&isp->pdev->dev, "af: state %d pos %d sharp %llu\n", isp->af, s->focus, v);
+	if (isp->af_frames) {
+		isp->af_frames--;
+		return;
+	}
+	switch (isp->af) {
+	case AF_WAIT:
+		if (!steady)
+			return;
+		isp->af = AF_COARSE;
+		isp->af_pos = 0;
+		isp->af_best = 0;
+		isp->af_max = 0;
+		isp->af_min = U64_MAX;
+		break;
+	case AF_COARSE:
+	case AF_FINE:
+		if (v > isp->af_max) {
+			isp->af_max = v;
+			isp->af_best = isp->af_pos;
+		}
+		isp->af_min = min(isp->af_min, v);
+		isp->af_pos += isp->af == AF_COARSE ? AF_STEP : AF_STEP_FINE;
+		if (isp->af == AF_COARSE && isp->af_pos > AF_NEAR) {
+			/* without a clear maximum there is nothing to focus on: far */
+			if (isp->af_max * 10 < isp->af_min * 12) {
+				isp->af_best = 0;
+				isp->af = AF_DONE;
+			} else {
+				isp->af = AF_FINE;
+				isp->af_pos = max(isp->af_best - AF_STEP, 0);
+				isp->af_max = 0;
+			}
+		} else if (isp->af == AF_FINE && isp->af_pos > isp->af_best + AF_STEP) {
+			isp->af = AF_DONE;
+		}
+		if (isp->af == AF_DONE) {
+			isp->af_pos = isp->af_best;
+			isp->af_locked = 0;
+		}
+		break;
+	case AF_DONE:
+		/* start again when the picture changes a lot */
+		if (!isp->af_locked)
+			isp->af_locked = v;
+		else if (steady && (v * 2 < isp->af_locked || v > isp->af_locked * 2))
+			isp->af = AF_WAIT;
+		return;
+	}
+	clv_sensor_focus(s, isp->af_pos);
+	isp->af_frames = AF_WAIT_FRAMES;
 }
 
 /* ---- automatic exposure and white balance ---- */
@@ -452,31 +692,60 @@ static int clv_up(struct clv_isp *isp, struct clv_cam *cam)
  */
 #define AE_TARGET	315000
 
+#define GRID_COPY	(128 * 1024)
+
 static void clv_3a(struct clv_isp *isp, struct clv_cam *cam)
 {
 	const struct sh_css_3a_grid_info *g = &isp->grid.s3a_grid;
 	struct clv_sensor *s = cam->sensor;
 	unsigned int vts = s->mode->vts, n = g->width * g->height, x, y;
-	u64 luma = 0, r = 0, b = 0, gg = 0, cnt = 0, ev, want;
+	u64 ar = 0, agr = 0, agb = 0, ab = 0, luma = 0, r = 0, b = 0, gg = 0, cnt = 0, ev, want;
 	unsigned int lines, gain, mean, maxl = vts * 3;
 	bool ae = cam->exp_auto->cur.val == V4L2_EXPOSURE_AUTO;
 
 	for (y = 0; y < g->height; y++) {
-		const struct sh_css_3a_output *o = isp->stats + y * g->aligned_width;
+		const struct sh_css_3a_output *o = isp->stats + y * g->width;	/* no padding here */
 
 		for (x = 0; x < g->width; x++, o++) {
+			u32 green = (o->awb_gr + o->awb_gb) / 2;
+
 			luma += o->ae_y;
-			cnt += o->awb_cnt;
+			ar += o->awb_r;
+			agr += o->awb_gr;
+			agb += o->awb_gb;
+			ab += o->awb_b;
+			/* only what can be white under some light */
+			if (green < 16000 || green > 1800000 ||
+			    o->awb_r * 2 < green || o->awb_r * 2 > green * 3 ||
+			    o->awb_b * 3 < green || o->awb_b * 4 > green * 5)
+				continue;
+			cnt++;
 			r += o->awb_r;
 			b += o->awb_b;
-			gg += (o->awb_gr + o->awb_gb) / 2;
+			gg += green;
 		}
 	}
 	mean = div_u64(luma, n);
+	if (show3a > 2 && isp->grid_copy) {
+		size_t len = min_t(size_t, GRID_COPY - 16, n * sizeof(*isp->stats));
+		u32 *h = (u32 *)isp->grid_copy;
+
+		h[0] = g->width;
+		h[1] = g->height;
+		h[2] = isp->lines;
+		h[3] = isp->sgain;
+		memcpy(h + 4, isp->stats, len);
+		isp->blob.size = len + 16;
+	}
 	if (show3a)
-		dev_info(&isp->pdev->dev, "3a: luma %u lines %u gain %u, r %llu g %llu b %llu cnt %llu, wb %u %u\n",
+		dev_info(&isp->pdev->dev, "3a: luma %u lines %u gain %u, r %llu g %llu b %llu white %llu of %u, wb %u %u\n",
 			 mean, isp->lines, isp->sgain, div_u64(r, n), div_u64(gg, n),
-			 div_u64(b, n), div_u64(cnt, n), isp->wb_r, isp->wb_b);
+			 div_u64(b, n), cnt, n, isp->wb_r, isp->wb_b);
+	if (show3a > 1)
+		dev_info(&isp->pdev->dev, "raw lines %u gain %u r %llu gr %llu gb %llu b %llu\n",
+			 isp->lines, isp->sgain, div_u64(ar, n), div_u64(agr, n),
+			 div_u64(agb, n), div_u64(ab, n));
+	clv_af(isp, cam, mean, !isp->settle);
 	if (isp->settle) {
 		isp->settle--;
 		return;
@@ -508,11 +777,13 @@ static void clv_3a(struct clv_isp *isp, struct clv_cam *cam)
 		isp->lines = lines;
 		isp->sgain = gain;
 		s->exposure(s, lines, gain);
+		clv_tune(isp, s);
+		sh_css_update_isp_params();
 		isp->settle = 3;
 	}
 wb:
 	/* grey world, slowly; nothing useful comes out of the dark */
-	if (cam->awb->cur.val && r && b && gg && mean > AE_TARGET / 8) {
+	if (cam->awb->cur.val && r && b && cnt * 20 > n) {
 		unsigned int wr = clamp_t(u64, div64_u64(gg * 4096, r), 2048, 14000);
 		unsigned int wb = clamp_t(u64, div64_u64(gg * 4096, b), 2048, 14000);
 
@@ -529,22 +800,22 @@ wb:
 
 /* ---- frames ---- */
 
-static void clv_copy_plane(u8 *dst, unsigned int dst_line, const u8 *src, unsigned int src_line,
-			   unsigned int bytes, unsigned int rows)
+static void clv_copy_plane(u8 *dst, unsigned int dst_line, hrt_vaddress src,
+			   unsigned int src_line, unsigned int bytes, unsigned int rows)
 {
 	if (dst_line == src_line && bytes == src_line) {
-		memcpy(dst, src, bytes * rows);
+		mmgr_load(src, dst, bytes * rows);
 		return;
 	}
 	for (; rows; rows--, dst += dst_line, src += src_line)
-		memcpy(dst, src, bytes);
+		mmgr_load(src, dst, bytes);
 }
 
 static void clv_frame_done(struct clv_isp *isp, struct clv_cam *cam, struct sh_css_frame *f)
 {
 	unsigned int w = cam->fmt.width, h = cam->fmt.height, line = cam->fmt.bytesperline;
 	struct clv_buffer *buf;
-	const u8 *src;
+	hrt_vaddress src = f->data;
 	u8 *dst;
 
 	spin_lock(&cam->buf_lock);
@@ -557,9 +828,7 @@ static void clv_frame_done(struct clv_isp *isp, struct clv_cam *cam, struct sh_c
 		return;
 
 	dst = vb2_plane_vaddr(&buf->vb.vb2_buf, 0);
-	clv_mem_sync(f->data, f->data_bytes);
-	src = clv_mem_kaddr(f->data, NULL);
-	if (!src || !dst) {
+	if (!dst) {
 		vb2_buffer_done(&buf->vb.vb2_buf, VB2_BUF_STATE_ERROR);
 		return;
 	}
@@ -631,6 +900,9 @@ static int clv_thread(void *data)
 			sh_css_queue_buffer(pipe, SH_CSS_BUFFER_TYPE_OUTPUT_FRAME, p);
 			last = jiffies;
 			tries = 0;
+		} else if (ev == SH_CSS_EVENT_VF_OUTPUT_FRAME_DONE) {
+			if (!sh_css_dequeue_buffer(pipe, SH_CSS_BUFFER_TYPE_VF_OUTPUT_FRAME, &p))
+				sh_css_queue_buffer(pipe, SH_CSS_BUFFER_TYPE_VF_OUTPUT_FRAME, p);
 		}
 	}
 	return 0;
@@ -643,8 +915,16 @@ static int clv_queue_setup(struct vb2_queue *q, unsigned int *nbufs, unsigned in
 {
 	struct clv_cam *cam = vb2_get_drv_priv(q);
 
+	unsigned int size = PAGE_ALIGN(cam->fmt.sizeimage), have = vb2_get_num_buffers(q);
+	unsigned int max = max(MAX_BUFFER_BYTES / size, 3u);
+
+	if (*nplanes && sizes[0] < cam->fmt.sizeimage)
+		return -EINVAL;
+	if (have >= max)
+		return -ENOMEM;
+	*nbufs = min(*nbufs, max - have);
 	if (*nplanes)
-		return sizes[0] < cam->fmt.sizeimage ? -EINVAL : 0;
+		return 0;
 	*nplanes = 1;
 	sizes[0] = cam->fmt.sizeimage;
 	return 0;
@@ -697,8 +977,9 @@ static int clv_start_streaming(struct vb2_queue *q, unsigned int count)
 	isp->active = cam;
 	isp->lines = cam->sensor->modes[cam->size->mode].vts - 20;
 	isp->sgain = 32;
-	isp->wb_r = 6000;
-	isp->wb_b = 6000;
+	/* daylight */
+	isp->wb_r = 5037;
+	isp->wb_b = 6598;
 	cam->sequence = 0;
 	err = clv_up(isp, cam);
 	if (err)
@@ -908,16 +1189,19 @@ static const struct v4l2_ctrl_ops clv_ctrl_ops = {
 	.s_ctrl = clv_s_ctrl,
 };
 
-/* the preview pipe of the ISP gives up to 1280x720; more needs the video or capture pipes */
 static const struct clv_size rear_sizes[] = {
 	{ 1280, 720, 0, 1280, 720 },
+	{ 1920, 1080, 2, 1920, 1080 },
+	{ 1600, 1200, 1, 1600, 1200 },
 	{ 640, 480, 1, 1600, 1200 },
 	{ 640, 360, 0, 1280, 720 },
 	{ 320, 240, 1, 1600, 1200 },
+	{ 3264, 2448, 3, 3264, 2448, true },
 };
 
 static const struct clv_size front_sizes[] = {
 	{ 1280, 720, 0, 1280, 720 },
+	{ 1920, 1080, 2, 1920, 1080 },
 	{ 640, 480, 0, 960, 720 },
 	{ 640, 360, 0, 1280, 720 },
 	{ 320, 240, 0, 960, 720 },
@@ -955,6 +1239,12 @@ static int clv_cam_add(struct clv_isp *isp, int n)
 				      cam->sensor->max_gain, 1, 32);
 	cam->awb = v4l2_ctrl_new_std(&cam->ctrls, &clv_ctrl_ops, V4L2_CID_AUTO_WHITE_BALANCE,
 				     0, 1, 1, 1);
+	if (cam->sensor->vcm) {
+		cam->af = v4l2_ctrl_new_std(&cam->ctrls, &clv_ctrl_ops, V4L2_CID_FOCUS_AUTO,
+					    0, 1, 1, 1);
+		cam->focus = v4l2_ctrl_new_std(&cam->ctrls, &clv_ctrl_ops,
+					       V4L2_CID_FOCUS_ABSOLUTE, 0, 1023, 1, 0);
+	}
 	if (cam->ctrls.error)
 		return cam->ctrls.error;
 
@@ -1034,6 +1324,10 @@ static int clv_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		goto cams;
 	isp->powered = true;
 	clv_power_off(isp);
+	isp->grid_copy = devm_kzalloc(dev, GRID_COPY, GFP_KERNEL);
+	isp->blob.data = isp->grid_copy;
+	isp->dbgdir = debugfs_create_dir("clv-isp", NULL);
+	debugfs_create_blob("stats", 0400, isp->dbgdir, &isp->blob);
 	return 0;
 cams:
 	clv_cams_remove(isp);
@@ -1047,6 +1341,7 @@ static void clv_remove(struct pci_dev *pdev)
 {
 	struct clv_isp *isp = pci_get_drvdata(pdev);
 
+	debugfs_remove_recursive(isp->dbgdir);
 	clv_cams_remove(isp);
 	v4l2_device_unregister(&isp->v4l2);
 	release_firmware(isp->fw);
