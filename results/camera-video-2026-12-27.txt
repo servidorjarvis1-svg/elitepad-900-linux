@@ -68,4 +68,7 @@ The temporal filter of the server mixed frames too. Same recording, rms change o
 moves: thresholds 0.05/0.10 1.56, thresholds 0.02/0.04 0.56. Noise left: more, 3.3 % raw
 goes to 3.1 % and not to 2.1 %.
 
-Not tested: good light.
+Green line on the left of the front camera: 8 bad pixels in each row at every size that
+the ISP scales down, none at 1920x1080. Hidden in the driver with the first good ones.
+
+Not tested: good light on the face.

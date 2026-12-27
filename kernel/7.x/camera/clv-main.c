@@ -859,10 +859,26 @@ static void clv_copy_plane(u8 *dst, unsigned int dst_line, hrt_vaddress src,
 		mmgr_load(src, dst, bytes);
 }
 
+/*
+ * When it scales down, the ISP writes rubbish in the first 8 pixels of each row,
+ * a green line. Repeat the first good ones instead.
+ */
+
+static void clv_hide_left(u8 *p, unsigned int line, unsigned int rows, unsigned int bytes,
+			  unsigned int step)
+{
+	unsigned int i;
+
+	for (; rows; rows--, p += line)
+		for (i = 0; i < bytes; i += step)
+			memcpy(p + i, p + bytes, step);
+}
+
 static void clv_frame_done(struct clv_isp *isp, struct clv_cam *cam, struct sh_css_frame *f)
 {
 	unsigned int w = cam->fmt.width, h = cam->fmt.height, line = cam->fmt.bytesperline;
 	struct clv_buffer *buf;
+	unsigned int bad = cam->size->crop_w > w ? 8 : 0;
 	hrt_vaddress src = f->data;
 	u8 *dst;
 
@@ -883,20 +899,26 @@ static void clv_frame_done(struct clv_isp *isp, struct clv_cam *cam, struct sh_c
 	switch (f->info.format) {
 	case SH_CSS_FRAME_FORMAT_YUYV:
 		clv_copy_plane(dst, line, src + f->planes.yuyv.offset, f->planes.yuyv.stride, w * 2, h);
+		clv_hide_left(dst, line, h, bad * 2, 4);
 		break;
 	case SH_CSS_FRAME_FORMAT_NV12:
 		clv_copy_plane(dst, line, src + f->planes.nv.y.offset, f->planes.nv.y.stride, w, h);
 		clv_copy_plane(dst + line * h, line, src + f->planes.nv.uv.offset,
 			       f->planes.nv.uv.stride, w, h / 2);
+		clv_hide_left(dst, line, h, bad, 1);
+		clv_hide_left(dst + line * h, line, h / 2, bad, 2);
 		break;
 	default:
 		clv_copy_plane(dst, line, src + f->planes.yuv.y.offset, f->planes.yuv.y.stride, w, h);
+		clv_hide_left(dst, line, h, bad, 1);
 		dst += line * h;
 		clv_copy_plane(dst, line / 2, src + f->planes.yuv.u.offset, f->planes.yuv.u.stride,
 			       w / 2, h / 2);
+		clv_hide_left(dst, line / 2, h / 2, bad / 2, 1);
 		dst += line * h / 4;
 		clv_copy_plane(dst, line / 2, src + f->planes.yuv.v.offset, f->planes.yuv.v.stride,
 			       w / 2, h / 2);
+		clv_hide_left(dst, line / 2, h / 2, bad / 2, 1);
 	}
 	vb2_set_plane_payload(&buf->vb.vb2_buf, 0, cam->fmt.sizeimage);
 	buf->vb.vb2_buf.timestamp = ktime_get_ns();
