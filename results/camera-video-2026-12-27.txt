@@ -92,3 +92,6 @@ nothing stands out from the fixed pattern (0.22 to 0.30). 1280x720 loses no visi
 
 Turning or covering the face dropped the balance in a second (V +15 to +1). It now stays 8 s
 after losing the face and fades: +14 to +16 through 4 s without it.
+
+Delay from the tablet's stream to the enhanced one: 950 ms, a queue of 8 frames. Taking always
+the last frame and dropping the ones that wait: 350 ms, still 9.8 frames a second.

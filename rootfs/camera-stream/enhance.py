@@ -88,7 +88,20 @@ if __name__=='__main__':
     M=Mejora()
     if sys.argv[1]=='directo':
         o=sys.stdout.buffer
-        for b in abre(['-use_wallclock_as_timestamps','1','-fflags','nobuffer','-flags','low_delay','-i',sys.argv[2],'-fps_mode','passthrough']):
+        ent=['-use_wallclock_as_timestamps','1','-fflags','nobuffer','-flags','low_delay','-i',sys.argv[2]]
+        # siempre la ultima imagen: si una tarda, las que esperaban se tiran en vez de hacer cola y verse el pasado
+        import threading
+        hay=threading.Condition(); u=[None,False]
+        def lector():
+            for b in abre(ent+['-fps_mode','passthrough']):
+                with hay: u[0]=b; hay.notify()
+            with hay: u[1]=True; hay.notify()
+        threading.Thread(target=lector,daemon=True).start()
+        while True:
+            with hay:
+                while u[0] is None and not u[1]: hay.wait()
+                b,u[0]=u[0],None
+            if b is None: break
             for p in M(*planos(b)): o.write(p.tobytes())
             o.flush()
         sys.exit()
