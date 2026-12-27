@@ -86,6 +86,9 @@ MODULE_PARM_DESC(ae_target, "Mean of the statistics that automatic exposure look
 static uint gain_first = 112;
 module_param(gain_first, uint, 0644);
 MODULE_PARM_DESC(gain_first, "Gain (16 is 1x) before frames grow from two to three times their length");
+static int nr[6] = { -1, -1, -1, -1, -1, -1 };
+module_param_array(nr, int, NULL, 0644);
+MODULE_PARM_DESC(nr, "Trial of noise reduction: bayer, luma, direction, chroma, sharpness, saturation %; -1 is the table");
 static int show3a;
 module_param(show3a, int, 0644);
 MODULE_PARM_DESC(show3a, "Print the state of automatic exposure and white balance");
@@ -360,6 +363,14 @@ static void clv_tune(struct clv_isp *isp, const struct clv_sensor *s)
 		.direction = clv_at(t->dir, g),
 		.threshold_cb = clv_at(t->cb, g), .threshold_cr = clv_at(t->cr, g),
 	};
+	if (nr[0] >= 0)
+		isp->nr.bnr_gain = nr[0];
+	if (nr[1] >= 0)
+		isp->nr.ynr_gain = nr[1];
+	if (nr[2] >= 0)
+		isp->nr.direction = nr[2];
+	if (nr[3] >= 0)
+		isp->nr.threshold_cb = isp->nr.threshold_cr = nr[3];
 	isp->ee = (struct sh_css_ee_config) {
 		.gain = clv_at(t->ee, g), .threshold = clv_at(t->ee_noise, g),
 		.detail_gain = clv_at(t->ee_detail, g),
@@ -367,6 +378,9 @@ static void clv_tune(struct clv_isp *isp, const struct clv_sensor *s)
 	isp->dp = (struct sh_css_dp_config) {
 		.threshold = clv_at(t->dp_thres, g), .gain = clv_at(t->dp_gain, g),
 	};
+
+	if (nr[4] >= 0)
+		isp->ee.gain = isp->ee.detail_gain = nr[4];
 
 	/*
 	 * L C1 C2 of the demosaic to YCbCr: matrix of HP for both sensors. Little
@@ -377,7 +391,7 @@ static void clv_tune(struct clv_isp *isp, const struct clv_sensor *s)
 		.matrix = { 256, 30, 121, 0, -374, -342, 0, -672, 302 },
 	};
 	for (int i = 3; i < 9; i++)
-		isp->cc.matrix[i] = isp->cc.matrix[i] * (int)clv_at(saturation, g) / 100;
+		isp->cc.matrix[i] = isp->cc.matrix[i] * (nr[5] >= 0 ? nr[5] : (int)clv_at(saturation, g)) / 100;
 	sh_css_set_cc_config(&isp->cc);
 	sh_css_set_ob_config(&isp->ob);
 	sh_css_set_nr_config(&isp->nr);

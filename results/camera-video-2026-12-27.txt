@@ -71,4 +71,9 @@ goes to 3.1 % and not to 2.1 %.
 Green line on the left of the front camera: 8 bad pixels in each row at every size that
 the ISP scales down, none at 1920x1080. Hidden in the driver with the first good ones.
 
+Enhanced in the server (rootfs/camera-stream/enhance.py), same recordings, before and after
+  still scene: noise Y 3.1 -> 1.1 %, V 4.7 -> 0.5; when someone moves close: Y stays noisy
+  person detector (RF-DETR nano 320), frames over 0.7:  91 -> 97 %, 50 -> 70 %, 85 -> 97 %
+The noise reduction of the ISP is not what makes the spots of colour: the same without it.
+
 Not tested: good light on the face.

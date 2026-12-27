@@ -1,0 +1,66 @@
+"""Mejora en directo de la camara de la tableta (contraluz fuerte, poca luz). Todo en planos I420, rango completo.
+   enhance.py prueba|mide in.mkv [out.png]      -> compara con el original
+   enhance.py directo URL                       -> I420 por la salida estandar, 1280x720"""
+import sys,time,subprocess,cv2,numpy as np
+cv2.setNumThreads(2)
+W,H=1280,720; R=cv2.resize; AR=cv2.INTER_AREA; k3=np.ones((3,3),np.uint8); E=cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(17,17))
+B=lambda x,s:cv2.GaussianBlur(x,(0,0),s)
+class Mejora:
+    def __init__(s,velo=.6,abre=.9,tinte=.65,memoria=.12):
+        s.velo,s.abre,s.tinte,s.mem=velo,abre,tinte,memoria; s.y=None; s.lib=None; s.k=None; s.t=None; s.mov=0
+    def __call__(s,Y,U,V):
+        w,h=W//8,H//8; f=Y.astype(np.float32); C=cv2.merge([U,V]).astype(np.float32)-128
+        p=B(R(f,(w,h),interpolation=AR),.8)
+        if s.y is None: s.y,s.c,s.p=f,C,p
+        else:       # junta fotogramas donde nada se mueve; el movimiento, solo en el brillo y en grande
+            l=float(np.clip(np.median((p+4)/(s.p+4)),.75,1.33))   # la luz cambia para todos: no es movimiento
+            s.y*=l; s.p*=l; d=np.abs(p-s.p); a=np.clip((d-2.5)/4,0,1)
+            a=s.mem+(1-s.mem)*np.clip(B(cv2.dilate(a,k3),1.2)*1.2,0,1); s.mov=float((a>.5).mean()); s.p+=(p-s.p)*a
+            L=R(a,(W,H)); s.y+=(f-s.y)*L; s.lib=s.lib*(1-L)+L if s.lib is not None else L; A=R(np.maximum(a*.7,.08),(W//2,H//2)); s.c+=(C-s.c)*cv2.merge([A,A])
+        q=R(s.y,(w,h),interpolation=AR)
+        # donde acaba de haber movimiento no hay nada que juntar: ahi se suaviza un poco en el sitio
+        x=s.y
+        if s.lib is not None:
+            b=cv2.bilateralFilter(cv2.convertScaleAbs(s.y),7,45,2).astype(np.float32); s.lib*=.93; x=s.y+(b-s.y)*np.minimum(s.lib*1.2,.85)
+        # velo: lo mas oscuro de cada entorno, que casi siempre es algo negro
+        m=B(cv2.erode(B(q,1),E),9); s.k=m if s.k is None else s.k*.93+m*.07
+        v=np.minimum(s.k*s.velo,70); e=np.maximum(cv2.bilateralFilter(q,0,30,8)-v,0)*255/(255-v)
+        # abre los medios tonos segun el brillo del entorno; ni el negro (ruido) ni lo claro
+        g=np.clip((e/255+1e-3)**(-.45*s.abre),1,2.1); g=1+(g-1)*np.clip((e-4)/24,0,1)
+        if s.lib is not None: g=1+(g-1)*(1-.65*np.minimum(R(s.lib,(w,h),interpolation=AR)*1.2,1))   # menos aclarar donde aun hay grano
+        G=g*255/(255-v)
+        y=(x-R(v,(W,H)))*R(G,(W,H)); y-=np.maximum(y-215,0)*.35
+        # color: sin manchas (en pequeno, respetando bordes), sin el tinte de cada zona, y apagado en lo oscuro
+        c=R(s.c,(W//8,H//8),interpolation=AR); c=np.dstack([B(cv2.bilateralFilter(c[:,:,i],0,30,3.5),1.2) for i in (0,1)])
+        n=((q>28)&(q<175)).astype(np.float32); N=B(n,12)+.08; t=np.dstack([B(c[:,:,i]*n,12)/N for i in (0,1)]); s.t=t if s.t is None else s.t*.92+t*.08
+        z=np.clip((e-4)/36,.15,1)*np.minimum(g,1.35); z=z*np.clip((250-q)/40,.2,1)
+        c=(c-s.t*s.tinte*n[:,:,None])*z[:,:,None]; c=R(c,(W//2,H//2),interpolation=cv2.INTER_LINEAR)+128
+        return cv2.convertScaleAbs(np.maximum(y,0)),cv2.convertScaleAbs(c[:,:,0]),cv2.convertScaleAbs(c[:,:,1])
+def planos(b):
+    a=np.frombuffer(b,np.uint8); n=W*H; return a[:n].reshape(H,W),a[n:n*5//4].reshape(H//2,W//2),a[n*5//4:].reshape(H//2,W//2)
+def bgr(p): # rango completo
+    Y=p[0].astype(np.float32); u,v=[R(x,(W,H)).astype(np.float32)-128 for x in p[1:]]
+    return np.clip(cv2.merge([Y+1.772*u,Y-.344*u-.714*v,Y+1.402*v]),0,255).astype(np.uint8)
+def abre(args):
+    q=subprocess.Popen(['ffmpeg','-nostdin','-loglevel','error']+args+['-pix_fmt','yuvj420p','-f','rawvideo','-'],stdout=subprocess.PIPE,bufsize=W*H*3)
+    while True:
+        b=q.stdout.read(W*H*3//2)
+        if len(b)<W*H*3//2: return
+        yield b
+if __name__=='__main__':
+    M=Mejora()
+    if sys.argv[1]=='directo':
+        o=sys.stdout.buffer
+        for b in abre(['-use_wallclock_as_timestamps','1','-fflags','nobuffer','-flags','low_delay','-i',sys.argv[2],'-fps_mode','passthrough']):
+            for p in M(*planos(b)): o.write(p.tobytes())
+            o.flush()
+        sys.exit()
+    a=[];z=[];T=[]
+    for b in abre(['-i',sys.argv[2],'-fps_mode','passthrough']):
+        p=planos(b); t=time.time(); r=M(*p); T.append(time.time()-t); a.append(p); z.append(r)
+    print(len(a),'fotogramas; %.0f ms de media, %.0f el peor; se mueve %.0f%%'%(1000*np.mean(T),1000*max(T),100*M.mov))
+    for n,q in (('original',a),('final',z)):
+        x=[np.stack([i[c][::5,::5] if c==0 else i[c][::3,::3] for i in q[-16:]]).astype(np.float32) for c in (0,1,2)]; m=x[0].mean(0); g=(m>40)&(m<120); d=x[0].std(0)
+        print('%-9s ruido Y %.2f (%.1f%%) U %.2f V %.2f  negro<8 %.1f%%  quemado>245 %.1f%%'%(n,np.median(d[g]),100*np.median(d[g]/m[g]),np.median(x[1].std(0)),np.median(x[2].std(0)),100*(m<8).mean(),100*(m>245).mean()))
+    if sys.argv[1]=='prueba':
+        cv2.imwrite(sys.argv[3],np.vstack([np.hstack([R(bgr(q[i]),(960,540),interpolation=AR) for q in (a,z)]) for i in (len(a)*2//5,len(a)*7//10,len(a)-3)]))

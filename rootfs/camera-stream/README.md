@@ -26,3 +26,17 @@ ffmpeg:
 
 The stream has no times of its own; without the wall clock ffmpeg takes it for 25 fps,
 and without `fps=10` it repeats frames.
+
+## Against a strong light behind
+
+`enhance.py` (Python, OpenCV) runs on the server, not on the tablet, and gives raw I420
+to an ffmpeg that makes the H.264: `enhance.py directo URL | ffmpeg -f rawvideo ...`.
+Comments inside are in Spanish. In order:
+
+1. Joins frames where nothing moves. Movement is looked for in the brightness only and
+   in big blocks: the noise of colour of this sensor looks like movement.
+2. Takes away the veil that the lamps leave: the darkest thing around each point.
+3. Opens the middle tones by the brightness around, less where it has just moved.
+4. Cleans the colour at one eighth of the size and takes part of the local tint away.
+
+65 ms per frame with two threads of a server CPU, for 100 ms available at 10 fps.
