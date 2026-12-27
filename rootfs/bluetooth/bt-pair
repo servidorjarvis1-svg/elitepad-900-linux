@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""bt-pair [minutes]: make the tablet visible, accept ONE device without asking on the tablet, then close again."""
+import subprocess, sys, time
+import gi
+gi.require_version('Gio', '2.0'); from gi.repository import Gio, GLib
+MIN = float(sys.argv[1]) if len(sys.argv) > 1 else 20
+B = Gio.bus_get_sync(Gio.BusType.SYSTEM); RUTA = '/tablet/agent'; L = GLib.MainLoop(); hecho = []; vistos = {}
+XML = '''<node><interface name="org.bluez.Agent1"><method name="Release"/><method name="Cancel"/>
+<method name="RequestConfirmation"><arg type="o" direction="in"/><arg type="u" direction="in"/></method>
+<method name="RequestAuthorization"><arg type="o" direction="in"/></method>
+<method name="AuthorizeService"><arg type="o" direction="in"/><arg type="s" direction="in"/></method></interface></node>'''
+
+
+def p(*a): print(time.strftime('%H:%M:%S'), *a, flush=True)
+def llama(o, i, m, a=None): return B.call_sync('org.bluez', o, i, m, a, None, 0, 20000, None)
+def lee(o, i, k): return llama(o, 'org.freedesktop.DBus.Properties', 'Get', GLib.Variant('(ss)', (i, k))).unpack()[0]
+def pon(o, i, k, v): llama(o, 'org.freedesktop.DBus.Properties', 'Set', GLib.Variant('(ssv)', (i, k, v)))
+
+
+def nombre(o):
+    try: return lee(o, 'org.bluez.Device1', 'Alias')
+    except GLib.Error: return '?'
+
+
+def metodo(c, quien, ruta, inter, m, args, inv):
+    a = args.unpack()
+    if m in ('RequestConfirmation', 'RequestAuthorization', 'AuthorizeService'):
+        if hecho and a[0] != hecho[0]:
+            p('rejected another device:', nombre(a[0])); inv.return_dbus_error('org.bluez.Error.Rejected', 'already paired one'); return
+        if m == 'RequestConfirmation': p('pairing with "%s", code %06d: accepted' % (nombre(a[0]), a[1]))
+        if not hecho: hecho.append(a[0])
+    inv.return_value(None)
+
+
+def cambia(c, quien, o, inter, s, par):
+    i, d, _ = par.unpack()
+    if i == 'org.bluez.Device1':
+        for k in ('Connected', 'Paired'):
+            if k in d: p('"%s" %s: %s' % (nombre(o), {'Connected': 'connected', 'Paired': 'paired'}[k], 'yes' if d[k] else 'no'))
+        if d.get('Paired'):
+            hecho[:] = [o]; pon(o, 'org.bluez.Device1', 'Trusted', GLib.Variant('b', True)); cierra(); GLib.timeout_add_seconds(8, detalle, o)
+    elif i.startswith('org.bluez.Media') and 'State' in d: p('audio:', d['State'])
+
+
+def detalle(o):
+    try: p('services:', ', '.join(sorted({N.get(u[4:8], '') for u in lee(o, 'org.bluez.Device1', 'UUIDs')} - {''})))
+    except GLib.Error as e: p(e.message)
+    return False
+
+
+N = {'110a': 'music source', '110b': 'speaker', '110c': 'remote control', '1112': 'hands free', '111f': 'hands free', '1115': 'network', '1116': 'network access point', '1105': 'file transfer', '112f': 'phone book', '1132': 'messages'}
+
+
+def cierra():
+    for k in ('Discoverable', 'Pairable'): pon('/org/bluez/hci0', 'org.bluez.Adapter1', k, GLib.Variant('b', False))
+    p('closed: not visible, no more pairing'); return False
+
+
+A = 'org.bluez.Adapter1'; H = '/org/bluez/hci0'
+B.register_object(RUTA, Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], metodo, None, None)
+llama('/org/bluez', 'org.bluez.AgentManager1', 'RegisterAgent', GLib.Variant('(os)', (RUTA, 'DisplayYesNo')))
+llama('/org/bluez', 'org.bluez.AgentManager1', 'RequestDefaultAgent', GLib.Variant('(o)', (RUTA,)))
+B.signal_subscribe('org.bluez', 'org.freedesktop.DBus.Properties', 'PropertiesChanged', None, None, 0, cambia)
+pon(H, A, 'Alias', GLib.Variant('s', 'ElitePad 900')); pon(H, A, 'Powered', GLib.Variant('b', True)); pon(H, A, 'DiscoverableTimeout', GLib.Variant('u', int(MIN * 60)))
+pon(H, A, 'Pairable', GLib.Variant('b', True)); pon(H, A, 'Discoverable', GLib.Variant('b', True)); 
+time.sleep(1)      # the default listens 11 ms every 1.28 s and phones miss it: 50 ms every 100, interlaced
+for c in ('0x03 0x001e a0 00 50 00', '0x03 0x0043 01', '0x03 0x001c 00 02 80 00', '0x03 0x0047 01'): subprocess.run(['hcitool', 'cmd'] + c.split(), stdout=subprocess.DEVNULL, timeout=5)
+p('visible for %g minutes' % MIN)
+GLib.timeout_add_seconds(int(MIN * 60), lambda: (not hecho and cierra()) and False); GLib.timeout_add_seconds(int(MIN * 60) + 1800, L.quit); L.run()

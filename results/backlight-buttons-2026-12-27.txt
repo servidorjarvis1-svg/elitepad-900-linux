@@ -1,0 +1,16 @@
+Backlight and volume buttons, 27 December 2026, kernel 7.3.4. Neither works yet.
+
+Backlight
+Not the display PWM (BLC_PWM_CTL 0x61254 reads 0) nor the three PWMs of the PMIC (MSIC 0x61-0x69 read 0).
+The panel is MIPI DSI, 1280x800, four lanes, DSI block at GPU MMIO + 0xb000.
+The HP Windows driver sets the level with two DCS short writes (type 0x15): 6C <0-255>, then 56 78.
+Its last command when it starts the panel, 40 00, is also the last one the firmware left in LP_GEN_CTRL (0xb06c).
+Written to LP_GEN_CTRL or HS_GEN_CTRL (0xb070) while the picture is on, the commands stay in the FIFO.
+The firmware leaves DEVICE_READY (0xb000) at 3, ULPS exit. DO NOT change it from 3 to 1 on a live panel:
+the FIFO empties, but the pipe stops (PIPEADSL 0x70000 frozen) and the picture freezes. The level did not
+change either. Writing 2 to DPI_CONTROL (0xb048) brought the picture back without a reboot.
+
+Volume buttons
+They work at power on: volume down + power opens the HP startup menu, as the manual says.
+With Linux running, pressed for one second each: no change in any of the 192 GPIO levels, no interrupt,
+no input event. In Windows 10 on the same tablet the volume did not change either. Cause not known.
