@@ -688,9 +688,10 @@ static void clv_af(struct clv_isp *isp, struct clv_cam *cam, unsigned int mean, 
 
 /*
  * The statistics are sums of 256 pixels of 13 bits, without the black level:
- * white is 2097152. Mean wanted: 15 %.
+ * white is 2097152. Mean wanted: 9 %, that with the gamma curve is a clear picture.
  */
-#define AE_TARGET	315000
+#define AE_TARGET	190000
+#define AE_WHITE	1600000
 
 #define GRID_COPY	(128 * 1024)
 
@@ -699,6 +700,7 @@ static void clv_3a(struct clv_isp *isp, struct clv_cam *cam)
 	const struct sh_css_3a_grid_info *g = &isp->grid.s3a_grid;
 	struct clv_sensor *s = cam->sensor;
 	unsigned int vts = s->mode->vts, n = g->width * g->height, x, y;
+	unsigned int weight, weights = 0;
 	u64 ar = 0, agr = 0, agb = 0, ab = 0, luma = 0, r = 0, b = 0, gg = 0, cnt = 0, ev, want;
 	unsigned int lines, gain, mean, maxl = vts * 3;
 	bool ae = cam->exp_auto->cur.val == V4L2_EXPOSURE_AUTO;
@@ -709,7 +711,14 @@ static void clv_3a(struct clv_isp *isp, struct clv_cam *cam)
 		for (x = 0; x < g->width; x++, o++) {
 			u32 green = (o->awb_gr + o->awb_gb) / 2;
 
-			luma += o->ae_y;
+			/*
+			 * The middle counts twice, and a lamp in the picture
+			 * no more than something white.
+			 */
+			weight = x >= g->width / 4 && x < g->width * 3 / 4 &&
+				 y >= g->height / 4 ? 2 : 1;
+			luma += (u64)min(o->ae_y, AE_WHITE) * weight;
+			weights += weight;
 			ar += o->awb_r;
 			agr += o->awb_gr;
 			agb += o->awb_gb;
@@ -725,7 +734,7 @@ static void clv_3a(struct clv_isp *isp, struct clv_cam *cam)
 			gg += green;
 		}
 	}
-	mean = div_u64(luma, n);
+	mean = div_u64(luma, weights);
 	if (show3a > 2 && isp->grid_copy) {
 		size_t len = min_t(size_t, GRID_COPY - 16, n * sizeof(*isp->stats));
 		u32 *h = (u32 *)isp->grid_copy;
@@ -1199,12 +1208,13 @@ static const struct clv_size rear_sizes[] = {
 	{ 3264, 2448, 3, 3264, 2448, true },
 };
 
+/* always the whole sensor: its 1296x736 mode is a crop, with less view and more noise */
 static const struct clv_size front_sizes[] = {
-	{ 1280, 720, 0, 1280, 720 },
+	{ 1280, 720, 2, 1920, 1080 },
 	{ 1920, 1080, 2, 1920, 1080 },
-	{ 640, 480, 0, 960, 720 },
-	{ 640, 360, 0, 1280, 720 },
-	{ 320, 240, 0, 960, 720 },
+	{ 640, 480, 2, 1440, 1080 },
+	{ 640, 360, 2, 1920, 1080 },
+	{ 320, 240, 2, 1440, 1080 },
 };
 
 static void clv_cam_release(struct video_device *vdev)

@@ -19,9 +19,10 @@ In the go2rtc section of Frigate:
 ```yaml
 streams:
   tablet:
-    - ffmpeg:http://frigate:{FRIGATE_TABLET_KEY}@TABLET:1984/api/stream.mjpeg?src=front#input=tablet#video=h264#raw=-g 20
+    - ffmpeg:http://frigate:{FRIGATE_TABLET_KEY}@TABLET:1984/api/stream.mjpeg?src=front#input=tablet#video=h264#raw=-r 10 -g 20 -crf 21 -vf fps=10,atadenoise=0a=0.05:0b=0.1:1a=0.08:1b=0.16:2a=0.08:2b=0.16:s=5,unsharp=5:5:0.5:3:3:0
 ffmpeg:
   tablet: -hide_banner -use_wallclock_as_timestamps 1 -fflags nobuffer -flags low_delay -i {input}
 ```
 
-The stream has no times of its own; without the wall clock ffmpeg takes it for 25 fps.
+The stream has no times of its own; without the wall clock ffmpeg takes it for 25 fps,
+and without `fps=10` it repeats frames.

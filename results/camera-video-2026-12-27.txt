@@ -40,4 +40,11 @@ Front camera to Frigate (rootfs/camera-stream), 1280x720 MJPEG
   342 frames in 34.1 s, 10.0 fps, longest gap 160 ms
   camera off in Home Assistant: the ISP loses its power; on: back in seconds
 
+Front at 1280x720: whole sensor scaled down against its 1296x736 mode, same dim room
+                        crop    whole sensor   and a temporal filter in the server
+  width of the view     1301    1920           pixels of 1936
+  noise Y / Cb / Cr     5.5/4.9/5.5  4.5/3.4/3.5    3.7/1.8/1.9
+  bands between rows    1.4     0.8
+  Rounding the exposure to 10 ms was tried against the bands: no difference here.
+
 Not tested: good light.
