@@ -77,6 +77,9 @@ $C --enable ZSMALLOC --enable ZRAM --enable ZRAM_BACKEND_LZ4 --enable CRYPTO_LZ4
 # user namespaces: el sandbox de Chromium (sin ellos hace falta --disable-gpu-sandbox) y colord
 $C --enable USER_NS
 
+# Sonido: DSP + RT5640 (parche 0011). SST_TOPLEVEL arrastra drivers de otras plataformas y REGMAP_IRQ
+$C --module SND_SOC --module SND_SOC_INTEL_CLV_RT5640 --disable SND_SOC_INTEL_SST_TOPLEVEL
+
 make ARCH=i386 olddefconfig
 
 for o in X86_32 MATOM HIGHMEM4G EFI EFI_STUB SYSFB SYSFB_SIMPLEFB FB_EFI DRM DRM_KMS_HELPER \

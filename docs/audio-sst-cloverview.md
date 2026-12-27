@@ -6,13 +6,35 @@ propio, cargado por MMIO). Sin el primero no hay sonido aunque el DSP arranque;
 sin el segundo no hay procesado de voz, pero el códec puede funcionar en
 `bypass` por I2S.
 
-## Estado a 27 de diciembre de 2026: primer sonido
+## Estado a 27 de diciembre de 2026: driver ALSA para los altavoces
+
+Parche `kernel/7.x/patches/0011-asoc-intel-clover-trail-rt5640-speakers.patch`.
+Suenan `aplay`, PulseAudio y Chromium por los altavoces; medidas en
+`results/audio-driver-2026-12-27.txt`. Sin hacer: auriculares, micrófono y
+suspensión.
+
+- **De dónde sale.** El driver antiguo de Bay Trail (`sound/soc/intel/baytrail`,
+  retirado en la 5.10) usa los mismos mensajes y la misma estructura de 96 bytes
+  para abrir el canal, y `byt-rt5640.c` era su placa con este códec. El de
+  `sound/soc/intel/atom`, que sigue en el kernel, habla otro protocolo.
+- **Sin interrupción.** Un temporizador de 500 µs atiende los mensajes mientras hay
+  un canal abierto. La interrupción del DSP no se ha probado.
+- **Chasquido al empezar.** Aparece si el amplificador se enciende antes de que
+  corra el BCLK. El pin `Speaker` se activa 20 ms después del `START` y se
+  silencia antes del `STOP`.
+- **Trampa al recargar módulos.** Al quitar la tarjeta, `rt5640_remove()` reinicia
+  el códec pero la copia de registros de `regmap` no se entera: todo figura
+  encendido y no suena. Hay que recargar también `snd-soc-rt5640`.
+- **Configuración**: `CONFIG_SND_SOC=m` y `CONFIG_SND_SOC_INTEL_CLV_RT5640=m`. Son
+  módulos; no hace falta recompilar el resto del kernel. El mezclador arranca
+  cerrado; los ajustes son los de `ucm2/codecs/rt5640` de `alsa-ucm-conf`.
+
+## Primer sonido, desde espacio de usuario
 
 Tres pitidos de 1 kHz por los altavoces de la tableta, oídos con el oído pegado
 a ella. Todo desde espacio de usuario con `research/audio/lpe-play.py`; salida en
-`results/audio-first-sound-2026-12-27.txt`. **Falta el driver ALSA**: los
-programas siguen sin sonido. Sin probar: auriculares, micrófono, volumen alto,
-reproducción larga y suspensión.
+`results/audio-first-sound-2026-12-27.txt`. Sigue valiendo como referencia mínima
+de la secuencia.
 
 Lo que faltaba, además de arrancar el DSP (sección siguiente):
 

@@ -1,0 +1,1154 @@
+ASoC: Intel: speaker output on Clover Trail tablets with RT5640
+
+Driver for the audio DSP (LPE) of the Atom Z2760 and a sound card for tablets
+with a Realtek RT5640. Playback only, 48 kHz stereo, built-in speakers. Tested
+on the HP ElitePad 900 G1 only.
+
+The firmware speaks the IPC of the legacy Bay Trail driver that was removed in
+v5.10; messages and structures come from there. Two things are new: the RAM of
+the DSP is powered through the PMU first, and the driver answers the requests
+that the firmware sends to the SCU, which this platform leaves unanswered. That
+is done from a 500 us timer while a stream is open. Interrupts are not used:
+they have not been tried on this hardware.
+
+Needs intel/fw_sst_clv.bin in the firmware directory: it is realtek_fw_sst.bin
+of the Windows driver of the device, which is not redistributable.
+
+--- a/sound/soc/intel/Kconfig
++++ b/sound/soc/intel/Kconfig
+@@ -83,6 +83,8 @@
+ 
+ endif ## SND_SOC_INTEL_SST_TOPLEVEL || SND_SOC_SOF_INTEL_TOPLEVEL
+ 
++source "sound/soc/intel/clv/Kconfig"
++
+ config SND_SOC_INTEL_KEEMBAY
+ 	tristate "Keembay Platforms"
+ 	depends on ARCH_KEEMBAY || COMPILE_TEST
+--- a/sound/soc/intel/Makefile
++++ b/sound/soc/intel/Makefile
+@@ -8,5 +8,7 @@
+ obj-$(CONFIG_SND_SOC_INTEL_KEEMBAY) += keembay/
+ obj-$(CONFIG_SND_SOC_INTEL_AVS) += avs/
+ 
++obj-$(CONFIG_SND_SOC_INTEL_CLV_RT5640) += clv/
++
+ # Machine support
+ obj-$(CONFIG_SND_SOC) += boards/
+--- a/sound/soc/intel/clv/Kconfig
++++ b/sound/soc/intel/clv/Kconfig
+@@ -0,0 +1,12 @@
++# SPDX-License-Identifier: GPL-2.0-only
++config SND_SOC_INTEL_CLV_RT5640
++	tristate "Clover Trail tablets with RT5640"
++	depends on X86_32 && ACPI && I2C
++	select SND_SOC_RT5640
++	help
++	  Speaker output of Intel Clover Trail (Atom Z2760) tablets with a
++	  Realtek RT5640 codec, through the audio DSP of the SoC. Tested on the
++	  HP ElitePad 900 G1 only.
++
++	  Needs the DSP firmware as intel/fw_sst_clv.bin. It is the file
++	  realtek_fw_sst.bin of the Windows driver of the device.
+--- a/sound/soc/intel/clv/Makefile
++++ b/sound/soc/intel/clv/Makefile
+@@ -0,0 +1,5 @@
++# SPDX-License-Identifier: GPL-2.0-only
++snd-soc-clv-sst-y := clv-sst.o
++snd-soc-clv-rt5640-y := clv-rt5640.o
++
++obj-$(CONFIG_SND_SOC_INTEL_CLV_RT5640) += snd-soc-clv-sst.o snd-soc-clv-rt5640.o
+--- a/sound/soc/intel/clv/clv-rt5640.c
++++ b/sound/soc/intel/clv/clv-rt5640.c
+@@ -0,0 +1,178 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Sound card for Clover Trail tablets with a Realtek RT5640
++ *
++ * Based on sound/soc/intel/boards/byt-rt5640.c, removed in v5.10
++ * Copyright (c) 2014, Intel Corporation.
++ *
++ * No master clock reaches the codec: its PLL runs from the bit clock, 50 per
++ * frame, as bytcr_rt5640.c does when BYT_RT5640_MCLK_EN is not set.
++ */
++
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/workqueue.h>
++#include <sound/pcm_params.h>
++#include <sound/soc.h>
++
++#include "../../codecs/rt5640.h"
++
++static const struct snd_soc_dapm_widget clv_rt5640_widgets[] = {
++	SND_SOC_DAPM_SPK("Speaker", NULL),
++};
++
++static const struct snd_soc_dapm_route clv_rt5640_routes[] = {
++	{ "Speaker", NULL, "SPOLP" },
++	{ "Speaker", NULL, "SPOLN" },
++	{ "Speaker", NULL, "SPORP" },
++	{ "Speaker", NULL, "SPORN" },
++};
++
++/*
++ * The bit clock only runs while the DSP plays, and the PLL of the codec needs
++ * it. Powering the amplifier before that is heard as a pop, so the pin is off
++ * until some time after the start of the stream.
++ */
++#define CLV_CLOCK_SETTLE_MS	20
++
++struct clv_rt5640 {
++	struct snd_soc_card *card;
++	struct delayed_work speaker_work;
++	bool playing;
++};
++
++static struct clv_rt5640 clv_rt5640_priv;
++
++static void clv_rt5640_speaker_work(struct work_struct *work)
++{
++	struct clv_rt5640 *priv = container_of(to_delayed_work(work), struct clv_rt5640,
++					       speaker_work);
++	struct snd_soc_dapm_context *dapm = snd_soc_card_to_dapm(priv->card);
++
++	if (READ_ONCE(priv->playing))
++		snd_soc_dapm_enable_pin(dapm, "Speaker");
++	else
++		snd_soc_dapm_disable_pin(dapm, "Speaker");
++	snd_soc_dapm_sync(dapm);
++}
++
++/* The link is nonatomic. This runs before the DSP starts, and before it stops. */
++static int clv_rt5640_trigger(struct snd_pcm_substream *substream, int cmd)
++{
++	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct snd_soc_component *codec = snd_soc_rtd_to_codec(rtd, 0)->component;
++	struct clv_rt5640 *priv = snd_soc_card_get_drvdata(rtd->card);
++
++	switch (cmd) {
++	case SNDRV_PCM_TRIGGER_START:
++		WRITE_ONCE(priv->playing, true);
++		mod_delayed_work(system_dfl_wq, &priv->speaker_work,
++				 msecs_to_jiffies(CLV_CLOCK_SETTLE_MS));
++		break;
++	case SNDRV_PCM_TRIGGER_STOP:
++	case SNDRV_PCM_TRIGGER_SUSPEND:
++		WRITE_ONCE(priv->playing, false);
++		/* DAPM leaves the same bits set when it powers the switches down */
++		snd_soc_component_update_bits(codec, RT5640_SPK_VOL,
++					      RT5640_L_MUTE | RT5640_R_MUTE,
++					      RT5640_L_MUTE | RT5640_R_MUTE);
++		mod_delayed_work(system_dfl_wq, &priv->speaker_work, 0);
++		break;
++	}
++	return 0;
++}
++
++static int clv_rt5640_hw_free(struct snd_pcm_substream *substream)
++{
++	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct clv_rt5640 *priv = snd_soc_card_get_drvdata(rtd->card);
++
++	flush_delayed_work(&priv->speaker_work);
++	return 0;
++}
++
++static int clv_rt5640_late_probe(struct snd_soc_card *card)
++{
++	return snd_soc_dapm_disable_pin(snd_soc_card_to_dapm(card), "Speaker");
++}
++
++static int clv_rt5640_hw_params(struct snd_pcm_substream *substream,
++				struct snd_pcm_hw_params *params)
++{
++	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct snd_soc_dai *codec = snd_soc_rtd_to_codec(rtd, 0);
++	unsigned int rate = params_rate(params);
++	int ret;
++
++	ret = snd_soc_dai_set_pll(codec, 0, RT5640_PLL1_S_BCLK1, rate * 50, rate * 512);
++	if (ret < 0)
++		return ret;
++	return snd_soc_dai_set_sysclk(codec, RT5640_SCLK_S_PLL1, rate * 512, SND_SOC_CLOCK_IN);
++}
++
++static const struct snd_soc_ops clv_rt5640_ops = {
++	.hw_params = clv_rt5640_hw_params,
++	.hw_free = clv_rt5640_hw_free,
++	.trigger = clv_rt5640_trigger,
++};
++
++SND_SOC_DAILINK_DEFS(audio,
++	DAILINK_COMP_ARRAY(COMP_CPU("clv-ssp3")),
++	DAILINK_COMP_ARRAY(COMP_CODEC("i2c-INTCCFFD:00", "rt5640-aif1")),
++	DAILINK_COMP_ARRAY(COMP_PLATFORM(NULL)));
++
++static struct snd_soc_dai_link clv_rt5640_link = {
++	.name = "SSP3",
++	.stream_name = "Audio",
++	.dai_fmt = SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBC_CFC,
++	.ops = &clv_rt5640_ops,
++	.nonatomic = 1,
++	.playback_only = 1,
++	SND_SOC_DAILINK_REG(audio),
++};
++
++static struct snd_soc_card clv_rt5640_card = {
++	.name = "clv-rt5640",
++	.owner = THIS_MODULE,
++	.dai_link = &clv_rt5640_link,
++	.num_links = 1,
++	.late_probe = clv_rt5640_late_probe,
++	.dapm_widgets = clv_rt5640_widgets,
++	.num_dapm_widgets = ARRAY_SIZE(clv_rt5640_widgets),
++	.dapm_routes = clv_rt5640_routes,
++	.num_dapm_routes = ARRAY_SIZE(clv_rt5640_routes),
++	.fully_routed = true,
++};
++
++static int clv_rt5640_probe(struct platform_device *pdev)
++{
++	int ret;
++
++	/* the platform component is the device that registered us */
++	clv_rt5640_link.platforms->name = dev_name(pdev->dev.parent);
++	clv_rt5640_link.cpus->name = dev_name(pdev->dev.parent);
++	clv_rt5640_card.dev = &pdev->dev;
++
++	clv_rt5640_priv.card = &clv_rt5640_card;
++	clv_rt5640_priv.playing = false;
++	INIT_DELAYED_WORK(&clv_rt5640_priv.speaker_work, clv_rt5640_speaker_work);
++	snd_soc_card_set_drvdata(&clv_rt5640_card, &clv_rt5640_priv);
++
++	ret = devm_snd_soc_register_card(&pdev->dev, &clv_rt5640_card);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret, "no sound card\n");
++	return 0;
++}
++
++static struct platform_driver clv_rt5640_driver = {
++	.probe = clv_rt5640_probe,
++	.driver = {
++		.name = "clv-rt5640",
++		.pm = &snd_soc_pm_ops,
++	},
++};
++module_platform_driver(clv_rt5640_driver);
++
++MODULE_DESCRIPTION("Clover Trail sound card with RT5640");
++MODULE_LICENSE("GPL");
++MODULE_ALIAS("platform:clv-rt5640");
+--- a/sound/soc/intel/clv/clv-sst.c
++++ b/sound/soc/intel/clv/clv-sst.c
+@@ -0,0 +1,910 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Audio DSP (LPE) of Intel Clover Trail (Atom Z2760), playback only
++ *
++ * The firmware speaks the same IPC as the one of the legacy Bay Trail driver
++ * that was removed in v5.10. Messages and structures come from there:
++ *
++ *   sound/soc/intel/baytrail/sst-baytrail-ipc.c
++ *   sound/soc/intel/baytrail/sst-baytrail-dsp.c
++ *   sound/soc/intel/baytrail/sst-baytrail-pcm.c
++ *   Copyright (c) 2014, Intel Corporation.
++ *
++ * What is different here:
++ *
++ *  - the DSP RAM has to be powered through the PMU of the SoC first;
++ *  - the SCU of this platform does not answer the requests of the firmware, so
++ *    the driver does it, from a timer that runs while a stream is open.
++ *    Interrupts are not used: they have not been tried on this hardware.
++ */
++
++#include <linux/acpi.h>
++#include <linux/completion.h>
++#include <linux/delay.h>
++#include <linux/dma-mapping.h>
++#include <linux/firmware.h>
++#include <linux/hrtimer.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/pm_qos.h>
++#include <linux/workqueue.h>
++#include <sound/pcm.h>
++#include <sound/pcm_params.h>
++#include <sound/soc.h>
++
++#define CLV_FW_NAME		"intel/fw_sst_clv.bin"
++
++/*
++ * Not taken from _CRS: its first window, 0xffae0000-0xffae3fff, must never be
++ * touched. Reading it hangs the CPU for good.
++ */
++#define CLV_PMU_BASE		0xff11d000
++#define CLV_SHIM_BASE		0xffae8000
++#define CLV_IRAM_BASE		0xffb00000
++#define CLV_DRAM_BASE		0xffb80000
++#define CLV_RAM_SIZE		0x80000
++#define CLV_MAILBOX_BASE	0xffff1000
++#define CLV_MAILBOX_SIZE	0x2000
++
++/* PMU */
++#define PM_STS			0x00
++#define  PM_STS_BUSY		BIT(8)
++#define PM_CMD			0x04
++#define  PM_CMD_SET_CFG_NOW	0x201	/* as in arch/x86/platform/intel-mid/pwr.c */
++#define PM_SSC(i)		(0x20 + 4 * (i))
++#define PM_SSS(i)		(0x30 + 4 * (i))
++#define CLV_LSS_AUDIO		8	/* DSP, audio fabric, RAM bank 0 */
++#define CLV_LSS_AUDIO_RAM	25	/* RAM bank 1 */
++
++/* SHIM */
++#define SST_CSR			0x00
++#define  CLV_CSR_RESET		0x04830882
++#define  CLV_CSR_BYPASS		0x380
++#define  CLV_CSR_STALL_RST	0x402
++#define  CLV_CSR_STROBE		BIT(0)
++#define SST_ISRX		0x18
++#define SST_ISRD		0x20
++#define SST_IMRX		0x28
++#define SST_IPCX		0x38	/* CPU to DSP */
++#define SST_IPCD		0x40	/* DSP to CPU */
++#define SST_ISRSC		0x48
++#define SST_IPCSC		0x68	/* SCU to DSP */
++#define SST_IPCLPESC		0x70	/* DSP to SCU */
++#define SST_CLKCTL		0x78
++#define  CLV_CLKCTL_SSP_EN	(0x7 << 16)
++#define SST_CSR2		0x80
++#define  CLV_CSR2_SSP_NO_DMA_FINISH	(BIT(1) | BIT(2))
++
++/* mailbox */
++#define MBOX_OUT		0x0000
++#define MBOX_IN			0x0800
++#define MBOX_IN_SIZE		256
++#define MBOX_TSTAMP		0x1800
++
++/* IPC header */
++#define IPC_BUSY		BIT(31)
++#define IPC_DONE		BIT(30)
++#define IPC_LARGE		BIT(13)
++#define IPC_ID(h)		((h) & 0xff)
++#define IPC_STR(h)		(((h) >> 8) & 0x1f)
++#define IPC_LEN(h)		(((h) >> 16) & 0x3fff)
++#define IPC_NOTIFICATION	BIT(7)
++
++#define IPC_IA_ALLOC_STREAM	0x20
++#define IPC_IA_FREE_STREAM	0x21
++#define IPC_IA_DROP_STREAM	0x26
++#define IPC_IA_START_STREAM	0x30
++#define IPC_IA_FW_INIT_CMPLT	0x81
++#define IPC_SST_PERIOD_ELAPSED	0x97
++#define IPC_SC_DDR_LINK_UP	0xc0
++#define IPC_SC_DDR_LINK_DOWN	0xc1
++
++#define IPC_TIMEOUT_MS		500
++#define CLV_TICK_US		500
++#define CLV_STREAM_ID		1
++
++struct sst_byt_address_info {
++	__le32 addr;
++	__le32 size;
++} __packed;
++
++struct sst_byt_str_type {
++	u8 codec_type;
++	u8 str_type;
++	u8 operation;
++	u8 protected_str;
++	u8 time_slots;
++	u8 reserved;
++	__le16 result;
++} __packed;
++
++struct sst_byt_pcm_params {
++	u8 num_chan;
++	u8 pcm_wd_sz;
++	u8 use_offload_path;
++	u8 reserved;
++	__le32 sfreq;
++	u8 channel_map[8];
++} __packed;
++
++struct sst_byt_frames_info {
++	__le16 num_entries;
++	__le16 rsrvd;
++	__le32 frag_size;
++	struct sst_byt_address_info ring_buf_info[8];
++} __packed;
++
++struct sst_byt_alloc_params {
++	struct sst_byt_str_type str_type;
++	struct sst_byt_pcm_params pcm_params;
++	struct sst_byt_frames_info frame_info;
++} __packed;
++static_assert(sizeof(struct sst_byt_alloc_params) == 96);
++
++struct sst_byt_tstamp {
++	__le64 ring_buffer_counter;
++	__le64 hardware_counter;
++	__le64 frames_decoded;
++	__le64 bytes_decoded;
++	__le64 bytes_copied;
++	__le32 sampling_frequency;
++	__le32 channel_peak[8];
++} __packed;
++static_assert(sizeof(struct sst_byt_tstamp) == 0x4c);
++
++#define CLV_TSTAMP(field)	(MBOX_TSTAMP + CLV_STREAM_ID * sizeof(struct sst_byt_tstamp) + \
++				 offsetof(struct sst_byt_tstamp, field))
++
++/* firmware image */
++struct sst_fw_header {
++	char signature[4];
++	__le32 file_size;
++	__le32 modules;
++	__le32 file_format;
++	__le32 reserved[4];
++} __packed;
++
++struct sst_fw_module {
++	char signature[4];
++	__le32 mod_size;
++	__le32 blocks;
++	__le32 type;
++	__le32 entry_point;
++} __packed;
++
++struct sst_fw_block {
++	__le32 type;	/* 1 IRAM, 2 DRAM */
++	__le32 size;
++	__le32 ram_offset;
++	__le32 rsvd;
++} __packed;
++
++struct clv_sst {
++	struct device *dev;
++	const struct firmware *fw;
++	void __iomem *pmu;
++	void __iomem *shim;
++	void __iomem *iram;
++	void __iomem *dram;
++	void __iomem *mbox;
++
++	struct hrtimer timer;
++	struct pm_qos_request qos;
++	bool booted;
++	bool polling;
++
++	spinlock_t lock;		/* registers and the fields below */
++	struct completion boot_done;
++	u8 echo;			/* DDR_LINK message still to be sent back */
++	bool echo_sent;
++	bool waiting;
++	u32 wait_hdr;
++	struct completion reply_done;
++	u32 reply_hdr;
++	u32 reply[MBOX_IN_SIZE / 4];
++
++	struct mutex ipc_mutex;		/* one message at a time */
++
++	struct snd_pcm_substream *substream;
++	struct work_struct period_work;
++	bool allocated;
++	bool running;
++};
++
++static struct workqueue_struct *clv_wq;
++
++static u32 shim_rd(struct clv_sst *sst, u32 reg)
++{
++	return readl(sst->shim + reg);
++}
++
++static void shim_wr(struct clv_sst *sst, u32 reg, u32 val)
++{
++	writel(0, sst->shim + SST_ISRD);	/* dummy write, as every Intel driver does */
++	writel(val, sst->shim + reg);
++}
++
++/* ---- messages ---- */
++
++/* The firmware asks the SCU for clocks and for the path to memory. Nobody else answers. */
++static void clv_serve_scu(struct clv_sst *sst)
++{
++	u32 req, sc;
++
++	if (sst->echo) {
++		sc = shim_rd(sst, SST_IPCSC);
++		if (!sst->echo_sent) {
++			/* let the DSP see our acknowledge first */
++			if (shim_rd(sst, SST_IPCLPESC) & IPC_DONE)
++				return;
++			shim_wr(sst, SST_IPCSC, IPC_BUSY | sst->echo);
++			sst->echo_sent = true;
++			return;
++		}
++		if (sc & IPC_BUSY)
++			return;
++		shim_wr(sst, SST_IPCSC, sc & ~IPC_DONE);
++		sst->echo = 0;
++		sst->echo_sent = false;
++	}
++
++	req = shim_rd(sst, SST_IPCLPESC);
++	if (!(req & IPC_BUSY))
++		return;
++
++	writel(2, sst->shim + SST_ISRSC);
++	writel((req & ~(IPC_BUSY | IPC_DONE)) | IPC_DONE, sst->shim + SST_IPCLPESC);
++	if (IPC_ID(req) == IPC_SC_DDR_LINK_UP || IPC_ID(req) == IPC_SC_DDR_LINK_DOWN)
++		sst->echo = IPC_ID(req);
++}
++
++static void clv_serve_dsp(struct clv_sst *sst)
++{
++	u32 hdr = shim_rd(sst, SST_IPCX);
++	unsigned int i, len;
++
++	/* our message has been taken */
++	if (hdr & IPC_DONE) {
++		shim_wr(sst, SST_IPCX, hdr & ~IPC_DONE);
++		shim_wr(sst, SST_ISRX, BIT(0));
++	}
++
++	hdr = shim_rd(sst, SST_IPCD);
++	if (!(hdr & IPC_BUSY))
++		return;
++
++	switch (IPC_ID(hdr)) {
++	case IPC_IA_FW_INIT_CMPLT:
++	default:
++		if (IPC_ID(hdr) == IPC_IA_FW_INIT_CMPLT || !(hdr & IPC_NOTIFICATION)) {
++			len = hdr & IPC_LARGE ? min_t(u32, IPC_LEN(hdr), MBOX_IN_SIZE) : 0;
++			memset(sst->reply, 0, sizeof(sst->reply));
++			for (i = 0; i < DIV_ROUND_UP(len, 4); i++)
++				sst->reply[i] = readl(sst->mbox + MBOX_IN + 4 * i);
++			sst->reply_hdr = hdr;
++		}
++		if (IPC_ID(hdr) == IPC_IA_FW_INIT_CMPLT) {
++			complete(&sst->boot_done);
++		} else if (hdr & IPC_NOTIFICATION) {
++			dev_warn_ratelimited(sst->dev, "message %08x from the DSP\n", hdr);
++		} else if (sst->waiting && (hdr & 0x1fff) == (sst->wait_hdr & 0x1fff)) {
++			sst->waiting = false;
++			complete(&sst->reply_done);
++		} else {
++			dev_warn_ratelimited(sst->dev, "unexpected answer %08x\n", hdr);
++		}
++		break;
++	case IPC_SST_PERIOD_ELAPSED:
++		if (sst->running && IPC_STR(hdr) == CLV_STREAM_ID)
++			queue_work(clv_wq, &sst->period_work);
++		break;
++	}
++
++	shim_wr(sst, SST_IPCD, (hdr & 0xffff) | IPC_DONE);
++	shim_wr(sst, SST_ISRX, BIT(1));
++}
++
++static enum hrtimer_restart clv_tick(struct hrtimer *timer)
++{
++	struct clv_sst *sst = container_of(timer, struct clv_sst, timer);
++	unsigned long flags;
++
++	spin_lock_irqsave(&sst->lock, flags);
++	clv_serve_scu(sst);
++	clv_serve_dsp(sst);
++	spin_unlock_irqrestore(&sst->lock, flags);
++
++	hrtimer_forward_now(timer, us_to_ktime(CLV_TICK_US));
++	return HRTIMER_RESTART;
++}
++
++static void clv_poll(struct clv_sst *sst, bool on)
++{
++	if (on == sst->polling)
++		return;
++	if (on) {
++		cpu_latency_qos_update_request(&sst->qos, 0);
++		hrtimer_start(&sst->timer, us_to_ktime(CLV_TICK_US), HRTIMER_MODE_REL);
++	} else {
++		hrtimer_cancel(&sst->timer);
++		cpu_latency_qos_update_request(&sst->qos, PM_QOS_DEFAULT_VALUE);
++	}
++	sst->polling = on;
++}
++
++static void clv_dsp_reset(struct clv_sst *sst)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&sst->lock, flags);
++	writel(CLV_CSR_RESET, sst->shim + SST_CSR);
++	sst->echo = 0;
++	sst->echo_sent = false;
++	sst->waiting = false;
++	sst->running = false;
++	spin_unlock_irqrestore(&sst->lock, flags);
++
++	sst->allocated = false;
++	sst->booted = false;
++}
++
++/* Send a message and wait for its answer. Needs the timer running. */
++static int clv_ipc(struct clv_sst *sst, u8 id, const void *data, size_t len)
++{
++	u32 hdr = IPC_BUSY | CLV_STREAM_ID << 8 | id;
++	unsigned long flags;
++	const u32 *w = data;
++	unsigned int i;
++	u32 ipcx;
++	int ret;
++
++	mutex_lock(&sst->ipc_mutex);
++
++	if (!sst->booted || !sst->polling) {
++		ret = -EIO;
++		goto out;
++	}
++
++	ret = read_poll_timeout(readl, ipcx, !(ipcx & (IPC_BUSY | IPC_DONE)),
++				CLV_TICK_US, IPC_TIMEOUT_MS * 1000, false,
++				sst->shim + SST_IPCX);
++	if (ret)
++		goto dead;
++
++	if (len)
++		hdr |= IPC_LARGE | (len + sizeof(u32)) << 16;
++
++	spin_lock_irqsave(&sst->lock, flags);
++	reinit_completion(&sst->reply_done);
++	sst->wait_hdr = hdr;
++	sst->waiting = true;
++	if (len) {
++		writel(hdr, sst->mbox + MBOX_OUT);
++		for (i = 0; i < len / 4; i++)
++			writel(w[i], sst->mbox + MBOX_OUT + 4 + 4 * i);
++	}
++	shim_wr(sst, SST_IPCX, hdr);
++	spin_unlock_irqrestore(&sst->lock, flags);
++
++	if (wait_for_completion_timeout(&sst->reply_done, msecs_to_jiffies(IPC_TIMEOUT_MS)))
++		goto out;
++	ret = -ETIMEDOUT;
++dead:
++	dev_err(sst->dev, "no answer to message %02x: ipcx %08x ipcd %08x lpesc %08x sc %08x\n",
++		id, shim_rd(sst, SST_IPCX), shim_rd(sst, SST_IPCD),
++		shim_rd(sst, SST_IPCLPESC), shim_rd(sst, SST_IPCSC));
++	/* the next open loads the firmware again */
++	clv_dsp_reset(sst);
++out:
++	mutex_unlock(&sst->ipc_mutex);
++	return ret;
++}
++
++/* ---- power and firmware ---- */
++
++static int clv_pmu_set(struct clv_sst *sst, u32 state)
++{
++	static const u8 lss[] = { CLV_LSS_AUDIO, CLV_LSS_AUDIO_RAM };
++	u32 val[4], sts;
++	int i, ret;
++
++	if (readl(sst->pmu + PM_STS) & PM_STS_BUSY)
++		return -EBUSY;
++
++	for (i = 0; i < 4; i++)
++		val[i] = readl(sst->pmu + PM_SSS(i));
++	for (i = 0; i < ARRAY_SIZE(lss); i++) {
++		val[lss[i] / 16] &= ~(3 << (lss[i] % 16 * 2));
++		val[lss[i] / 16] |= state << (lss[i] % 16 * 2);
++	}
++	for (i = 0; i < 4; i++)
++		writel(val[i], sst->pmu + PM_SSC(i));
++	writel(PM_CMD_SET_CFG_NOW, sst->pmu + PM_CMD);
++
++	ret = readl_poll_timeout(sst->pmu + PM_STS, sts, !(sts & PM_STS_BUSY), 100, 500000);
++	if (ret)
++		dev_err(sst->dev, "the PMU does not answer\n");
++	return ret;
++}
++
++/* The DSP RAM must not be touched unless the DSP is in reset. */
++static int clv_load_firmware(struct clv_sst *sst, bool write)
++{
++	const struct sst_fw_header *hdr = (const void *)sst->fw->data;
++	const u8 *p = sst->fw->data + sizeof(*hdr);
++	const u8 *end = sst->fw->data + sst->fw->size;
++	u32 modules, blocks, type, size, offset, i;
++
++	if (sst->fw->size < sizeof(*hdr) || memcmp(hdr->signature, "$SST", 4) ||
++	    le32_to_cpu(hdr->file_size) + sizeof(*hdr) != sst->fw->size)
++		return -EINVAL;
++
++	for (modules = le32_to_cpu(hdr->modules); modules; modules--) {
++		const struct sst_fw_module *mod = (const void *)p;
++
++		if (end - p < sizeof(*mod) || memcmp(mod->signature, "$SST", 4))
++			return -EINVAL;
++		p += sizeof(*mod);
++
++		for (blocks = le32_to_cpu(mod->blocks); blocks; blocks--) {
++			const struct sst_fw_block *blk = (const void *)p;
++			const __le32 *src = (const void *)(p + sizeof(*blk));
++			void __iomem *ram;
++
++			if (end - p < sizeof(*blk))
++				return -EINVAL;
++			p += sizeof(*blk);
++			type = le32_to_cpu(blk->type);
++			size = le32_to_cpu(blk->size);
++			offset = le32_to_cpu(blk->ram_offset);
++			if ((type != 1 && type != 2) || size > end - p || size % 4 || offset % 4 ||
++			    size > CLV_RAM_SIZE || offset > CLV_RAM_SIZE - size)
++				return -EINVAL;
++			p += size;
++			if (!write)
++				continue;
++
++			ram = (type == 1 ? sst->iram : sst->dram) + offset;
++			for (i = 0; i < size / 4; i++)
++				writel(le32_to_cpu(src[i]), ram + 4 * i);
++			for (i = 0; i < size / 4; i++) {
++				if (readl(ram + 4 * i) != le32_to_cpu(src[i])) {
++					dev_err(sst->dev, "firmware not written, type %u offset %x\n",
++						type, offset + 4 * i);
++					return -EIO;
++				}
++			}
++			cond_resched();
++		}
++	}
++	return 0;
++}
++
++static int clv_boot(struct clv_sst *sst)
++{
++	const u8 *v = (const u8 *)&sst->reply[1];
++	unsigned long flags;
++	int ret;
++
++	if (sst->booted)
++		return 0;
++
++	clv_dsp_reset(sst);
++	udelay(10);
++	if (readl(sst->shim + SST_CSR) != CLV_CSR_RESET) {
++		dev_err(sst->dev, "the DSP does not go into reset, CSR %08x\n",
++			readl(sst->shim + SST_CSR));
++		return -EIO;
++	}
++	ret = clv_load_firmware(sst, true);
++	if (ret)
++		return ret;
++
++	spin_lock_irqsave(&sst->lock, flags);
++	reinit_completion(&sst->boot_done);
++	/* leftovers of the previous run */
++	writel(0, sst->shim + SST_IPCSC);
++	writel(0, sst->shim + SST_IPCLPESC);
++	writel(0, sst->shim + SST_ISRSC);
++	writel(0, sst->shim + SST_IPCX);
++	writel(shim_rd(sst, SST_CLKCTL) | CLV_CLKCTL_SSP_EN, sst->shim + SST_CLKCTL);
++	writel(shim_rd(sst, SST_CSR2) | CLV_CSR2_SSP_NO_DMA_FINISH, sst->shim + SST_CSR2);
++	shim_wr(sst, SST_IPCD, IPC_DONE);
++	shim_wr(sst, SST_IMRX, 3);
++	shim_wr(sst, SST_ISRX, 3);
++	writel(readl(sst->shim + SST_CSR) & ~CLV_CSR_BYPASS, sst->shim + SST_CSR);
++	writel((readl(sst->shim + SST_CSR) & ~CLV_CSR_STALL_RST) | CLV_CSR_STROBE,
++	       sst->shim + SST_CSR);
++	spin_unlock_irqrestore(&sst->lock, flags);
++
++	if (!wait_for_completion_timeout(&sst->boot_done, msecs_to_jiffies(IPC_TIMEOUT_MS))) {
++		dev_err(sst->dev, "the firmware does not start\n");
++		clv_dsp_reset(sst);
++		return -EIO;
++	}
++	/* build, minor, major, type, date[16], time[16], result */
++	if (v[36] | v[37] << 8) {
++		dev_err(sst->dev, "firmware start failed, %d\n", v[36] | v[37] << 8);
++		clv_dsp_reset(sst);
++		return -EIO;
++	}
++	dev_info(sst->dev, "firmware %02x.%02x.%02x, %.16s %.16s\n", v[2], v[1], v[0], v + 4, v + 20);
++	sst->booted = true;
++	return 0;
++}
++
++/* ---- PCM ---- */
++
++static const struct snd_pcm_hardware clv_pcm_hardware = {
++	.info			= SNDRV_PCM_INFO_MMAP |
++				  SNDRV_PCM_INFO_MMAP_VALID |
++				  SNDRV_PCM_INFO_INTERLEAVED |
++				  SNDRV_PCM_INFO_BATCH |
++				  SNDRV_PCM_INFO_BLOCK_TRANSFER,
++	.formats		= SNDRV_PCM_FMTBIT_S16_LE,
++	.period_bytes_min	= 3840,			/* 20 ms */
++	.period_bytes_max	= 96000,
++	.periods_min		= 4,
++	.periods_max		= 100,
++	.buffer_bytes_max	= 384000,		/* 2 s */
++};
++
++static void clv_period_work(struct work_struct *work)
++{
++	struct clv_sst *sst = container_of(work, struct clv_sst, period_work);
++
++	if (READ_ONCE(sst->running))
++		snd_pcm_period_elapsed(sst->substream);
++}
++
++static int clv_stream_free(struct clv_sst *sst)
++{
++	int ret;
++
++	if (!sst->allocated)
++		return 0;
++	ret = clv_ipc(sst, IPC_IA_FREE_STREAM, NULL, 0);
++	sst->allocated = false;
++	return ret;
++}
++
++static int clv_pcm_open(struct snd_soc_component *component,
++			struct snd_pcm_substream *substream)
++{
++	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++	int ret;
++
++	snd_soc_set_runtime_hwparams(substream, &clv_pcm_hardware);
++	ret = snd_pcm_hw_constraint_integer(substream->runtime, SNDRV_PCM_HW_PARAM_PERIODS);
++	if (ret < 0)
++		return ret;
++	ret = snd_pcm_hw_constraint_step(substream->runtime, 0,
++					 SNDRV_PCM_HW_PARAM_PERIOD_BYTES, 64);
++	if (ret < 0)
++		return ret;
++
++	sst->substream = substream;
++	clv_poll(sst, true);
++	ret = clv_boot(sst);
++	if (ret)
++		clv_poll(sst, false);
++	return ret;
++}
++
++static int clv_pcm_close(struct snd_soc_component *component,
++			 struct snd_pcm_substream *substream)
++{
++	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++
++	clv_stream_free(sst);
++	clv_poll(sst, false);
++	cancel_work_sync(&sst->period_work);
++	sst->substream = NULL;
++	return 0;
++}
++
++static int clv_pcm_hw_free(struct snd_soc_component *component,
++			   struct snd_pcm_substream *substream)
++{
++	/* the DSP must let go of the buffer before it is given back */
++	int ret = clv_stream_free(snd_soc_component_get_drvdata(component));
++
++	/* on error the DSP is already in reset */
++	return ret == -ETIMEDOUT ? 0 : ret;
++}
++
++static int clv_pcm_sync_stop(struct snd_soc_component *component,
++			     struct snd_pcm_substream *substream)
++{
++	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++
++	cancel_work_sync(&sst->period_work);
++	return 0;
++}
++
++static int clv_pcm_prepare(struct snd_soc_component *component,
++			   struct snd_pcm_substream *substream)
++{
++	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++	struct snd_pcm_runtime *runtime = substream->runtime;
++	struct sst_byt_alloc_params p = {
++		.str_type = {
++			.codec_type = 1,		/* PCM */
++			.str_type = 1,			/* music */
++			.operation = 0,			/* playback */
++			.time_slots = 3,
++			.reserved = 1,			/* as the Windows driver sends it */
++		},
++		.pcm_params = {
++			.num_chan = runtime->channels,
++			.pcm_wd_sz = 16,
++			.sfreq = cpu_to_le32(runtime->rate),
++			.channel_map = { 0, 1, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff },
++		},
++		.frame_info = {
++			.num_entries = cpu_to_le16(1),
++			.frag_size = cpu_to_le32(snd_pcm_lib_period_bytes(substream)),
++			.ring_buf_info[0] = {
++				.addr = cpu_to_le32(runtime->dma_addr),
++				.size = cpu_to_le32(snd_pcm_lib_buffer_bytes(substream)),
++			},
++		},
++	};
++	const struct sst_byt_str_type *res = (const void *)&sst->reply[1];
++	unsigned int i;
++	int ret;
++
++	ret = clv_boot(sst);		/* after a suspend or a lost DSP */
++	if (ret)
++		return ret;
++	ret = clv_stream_free(sst);
++	if (ret)
++		return ret;
++
++	for (i = 0; i < sizeof(struct sst_byt_tstamp); i += 4)
++		writel(0, sst->mbox + CLV_TSTAMP(ring_buffer_counter) + i);
++
++	ret = clv_ipc(sst, IPC_IA_ALLOC_STREAM, &p, sizeof(p));
++	if (ret)
++		return ret;
++	if (res->result) {
++		dev_err(sst->dev, "stream refused, %u\n", le16_to_cpu(res->result));
++		return -EINVAL;
++	}
++	sst->allocated = true;
++	return 0;
++}
++
++/* The link is nonatomic: this can sleep. */
++static int clv_pcm_trigger(struct snd_soc_component *component,
++			   struct snd_pcm_substream *substream, int cmd)
++{
++	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++	__le32 offset = 0;
++	int ret;
++
++	switch (cmd) {
++	case SNDRV_PCM_TRIGGER_START:
++		WRITE_ONCE(sst->running, true);
++		ret = clv_ipc(sst, IPC_IA_START_STREAM, &offset, sizeof(offset));
++		if (ret)
++			WRITE_ONCE(sst->running, false);
++		return ret;
++	case SNDRV_PCM_TRIGGER_STOP:
++	case SNDRV_PCM_TRIGGER_SUSPEND:
++		WRITE_ONCE(sst->running, false);
++		return clv_ipc(sst, IPC_IA_DROP_STREAM, NULL, 0);
++	default:
++		return -EINVAL;
++	}
++}
++
++static u64 clv_counter(struct clv_sst *sst, u32 off)
++{
++	u32 hi, lo;
++
++	do {
++		hi = readl(sst->mbox + off + 4);
++		lo = readl(sst->mbox + off);
++	} while (hi != readl(sst->mbox + off + 4));
++	return (u64)hi << 32 | lo;
++}
++
++static snd_pcm_uframes_t clv_pcm_pointer(struct snd_soc_component *component,
++					 struct snd_pcm_substream *substream)
++{
++	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++	u64 pos = clv_counter(sst, CLV_TSTAMP(ring_buffer_counter));
++
++	return bytes_to_frames(substream->runtime, do_div(pos, snd_pcm_lib_buffer_bytes(substream)));
++}
++
++/* what the DSP has read but not played yet */
++static snd_pcm_sframes_t clv_pcm_delay(struct snd_soc_component *component,
++				       struct snd_pcm_substream *substream)
++{
++	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++	u64 hw = clv_counter(sst, CLV_TSTAMP(hardware_counter));
++	u64 rd = clv_counter(sst, CLV_TSTAMP(ring_buffer_counter));
++
++	if (rd <= hw || rd - hw > snd_pcm_lib_buffer_bytes(substream))
++		return 0;
++	return bytes_to_frames(substream->runtime, rd - hw);
++}
++
++static int clv_pcm_new(struct snd_soc_component *component, struct snd_soc_pcm_runtime *rtd)
++{
++	return snd_pcm_set_managed_buffer_all(rtd->pcm, SNDRV_DMA_TYPE_DEV, component->dev,
++					      clv_pcm_hardware.buffer_bytes_max,
++					      clv_pcm_hardware.buffer_bytes_max);
++}
++
++static int clv_component_suspend(struct snd_soc_component *component)
++{
++	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++
++	clv_poll(sst, false);
++	clv_dsp_reset(sst);
++	return 0;
++}
++
++static int clv_component_resume(struct snd_soc_component *component)
++{
++	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++
++	/* a stream that was open calls prepare, and that starts the DSP */
++	if (sst->substream)
++		clv_poll(sst, true);
++	return 0;
++}
++
++static const struct snd_soc_component_driver clv_component = {
++	.name		= "clv-sst",
++	.open		= clv_pcm_open,
++	.close		= clv_pcm_close,
++	.hw_free	= clv_pcm_hw_free,
++	.prepare	= clv_pcm_prepare,
++	.trigger	= clv_pcm_trigger,
++	.sync_stop	= clv_pcm_sync_stop,
++	.pointer	= clv_pcm_pointer,
++	.delay		= clv_pcm_delay,
++	.pcm_new	= clv_pcm_new,
++	.suspend	= clv_component_suspend,
++	.resume		= clv_component_resume,
++};
++
++static struct snd_soc_dai_driver clv_dai = {
++	.name = "clv-ssp3",
++	.playback = {
++		.stream_name = "SSP3 Playback",
++		.channels_min = 2,
++		.channels_max = 2,
++		.rates = SNDRV_PCM_RATE_48000,
++		.formats = SNDRV_PCM_FMTBIT_S16_LE,
++	},
++};
++
++static void clv_unregister_card(void *pdev)
++{
++	platform_device_unregister(pdev);
++}
++
++static void clv_release_firmware(void *fw)
++{
++	release_firmware(fw);
++}
++
++static void clv_quiesce(void *data)
++{
++	struct clv_sst *sst = data;
++
++	clv_poll(sst, false);
++	clv_dsp_reset(sst);
++	cpu_latency_qos_remove_request(&sst->qos);
++}
++
++static int clv_sst_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct platform_device *card;
++	struct clv_sst *sst;
++	int ret;
++
++	sst = devm_kzalloc(dev, sizeof(*sst), GFP_KERNEL);
++	if (!sst)
++		return -ENOMEM;
++	sst->dev = dev;
++	spin_lock_init(&sst->lock);
++	mutex_init(&sst->ipc_mutex);
++	init_completion(&sst->boot_done);
++	init_completion(&sst->reply_done);
++	INIT_WORK(&sst->period_work, clv_period_work);
++	hrtimer_setup(&sst->timer, clv_tick, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++	platform_set_drvdata(pdev, sst);
++
++	ret = dma_coerce_mask_and_coherent(dev, DMA_BIT_MASK(32));
++	if (ret)
++		return ret;
++
++	sst->pmu = devm_ioremap(dev, CLV_PMU_BASE, 0x100);
++	sst->shim = devm_ioremap(dev, CLV_SHIM_BASE, 0x100);
++	sst->iram = devm_ioremap(dev, CLV_IRAM_BASE, CLV_RAM_SIZE);
++	sst->dram = devm_ioremap(dev, CLV_DRAM_BASE, CLV_RAM_SIZE);
++	sst->mbox = devm_ioremap(dev, CLV_MAILBOX_BASE, CLV_MAILBOX_SIZE);
++	if (!sst->pmu || !sst->shim || !sst->iram || !sst->dram || !sst->mbox)
++		return -ENOMEM;
++
++	ret = request_firmware(&sst->fw, CLV_FW_NAME, dev);
++	if (ret)
++		return dev_err_probe(dev, ret, "no firmware, take it from the Windows driver\n");
++	ret = devm_add_action_or_reset(dev, clv_release_firmware, (void *)sst->fw);
++	if (ret)
++		return ret;
++	ret = clv_load_firmware(sst, false);
++	if (ret)
++		return dev_err_probe(dev, ret, "the firmware file is not valid\n");
++
++	/* The RAM of the DSP only answers after a power cycle. */
++	writel(CLV_CSR_RESET, sst->shim + SST_CSR);
++	ret = clv_pmu_set(sst, 3);
++	if (!ret)
++		ret = clv_pmu_set(sst, 0);
++	if (ret)
++		return ret;
++
++	cpu_latency_qos_add_request(&sst->qos, PM_QOS_DEFAULT_VALUE);
++	ret = devm_add_action_or_reset(dev, clv_quiesce, sst);
++	if (ret)
++		return ret;
++
++	ret = devm_snd_soc_register_component(dev, &clv_component, &clv_dai, 1);
++	if (ret)
++		return ret;
++
++	card = platform_device_register_data(dev, "clv-rt5640", PLATFORM_DEVID_NONE, NULL, 0);
++	if (IS_ERR(card))
++		return PTR_ERR(card);
++	return devm_add_action_or_reset(dev, clv_unregister_card, card);
++}
++
++static const struct acpi_device_id clv_sst_acpi_match[] = {
++	{ "INTC33B3" },
++	{ }
++};
++MODULE_DEVICE_TABLE(acpi, clv_sst_acpi_match);
++
++static struct platform_driver clv_sst_driver = {
++	.probe = clv_sst_probe,
++	.driver = {
++		.name = "clv-sst",
++		.acpi_match_table = clv_sst_acpi_match,
++		/* the card stops the stream before the hardware goes away */
++		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
++	},
++};
++
++static int __init clv_sst_init(void)
++{
++	int ret;
++
++	clv_wq = alloc_workqueue("clv-sst", WQ_HIGHPRI | WQ_UNBOUND, 1);
++	if (!clv_wq)
++		return -ENOMEM;
++	ret = platform_driver_register(&clv_sst_driver);
++	if (ret)
++		destroy_workqueue(clv_wq);
++	return ret;
++}
++module_init(clv_sst_init);
++
++static void __exit clv_sst_exit(void)
++{
++	platform_driver_unregister(&clv_sst_driver);
++	destroy_workqueue(clv_wq);
++}
++module_exit(clv_sst_exit);
++
++MODULE_DESCRIPTION("Intel Clover Trail audio DSP");
++MODULE_FIRMWARE(CLV_FW_NAME);
++MODULE_LICENSE("GPL");

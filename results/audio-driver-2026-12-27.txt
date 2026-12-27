@@ -1,0 +1,58 @@
+ALSA driver for the speakers of the HP ElitePad 900 G1
+======================================================
+Date:    27 December 2026
+Machine: HP ElitePad 900 G1 (Atom Z2760), Debian 13 i386, Linux 7.3.4-elitepad
+Driver:  kernel/7.x/patches/0011-asoc-intel-clover-trail-rt5640-speakers.patch,
+         built as modules for the kernel that was already installed
+Image:   realtek_fw_sst.bin from the Windows driver of the device (not included)
+
+Heard by a person next to the tablet
+------------------------------------
+- aplay, three 1 kHz beeps at -24, -18 and -12 dBFS with the speaker at -12 dB:
+  clean. The first version of the driver popped at the start; this one does not.
+- Chromium through PulseAudio, a video with music: clean, no gaps, in time with
+  the picture, on both sides of the tablet.
+No level or distortion was measured.
+
+Card
+----
+card 0: clvrt5640 [clv-rt5640], device 0: Audio rt5640-aif1-0 []
+
+Timing, silence
+---------------
+aplay -d 5:                       5.04 s
+aplay -d 3, twice:                3.08 s, 3.07 s
+60 s with 1200 frames per period and 4800 of buffer, the sizes that PulseAudio
+picks, 39748 reads of the position:
+  steps back                      0
+  underruns                       0
+  measured rate                   47984 Hz
+  largest free space              1200 of 4800 frames
+
+PulseAudio logged once that it had been woken up with nothing to write, when the
+browser was closed in the middle of the tests. It did not come back.
+
+Mixer controls used
+-------------------
+  'Speaker Channel Switch' off
+  'Speaker Playback Volume' 23
+  'DAC MIXL INF1 Switch' on
+  'DAC MIXR INF1 Switch' on
+  'Stereo DAC MIXL DAC L1 Switch' on
+  'Stereo DAC MIXR DAC R1 Switch' on
+  'SPK MIXL DAC L1 Switch' on
+  'SPK MIXR DAC R1 Switch' on
+  'SPOL MIX SPKVOL L Switch' on
+  'SPOR MIX SPKVOL R Switch' on
+  'SPOL MIX SPKVOL R Switch' off
+  'HP L Playback Switch' off
+  'HP R Playback Switch' off
+  'Speaker L Playback Switch' on
+  'Speaker R Playback Switch' on
+  'Speaker Channel Switch' on
+
+Not done
+--------
+Headphones, microphone, suspend, high volume, more than ten minutes of playback.
+At the time of writing the modules had been loaded by hand; loading at boot was
+installed but not tried.
