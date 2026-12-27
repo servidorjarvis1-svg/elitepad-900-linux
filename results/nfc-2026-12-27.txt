@@ -8,4 +8,6 @@ So the chip is a PN544 (HCI) and the pins are firmware, enable: the opposite of 
 pn544_i2c with patch 0012: "nfc_en polarity : active high", nfc0
 power up: ok, polling, 113 interrupts, no errors
 
-Not tested: reading a card, start at boot.
+Card held against the back: MIFARE, id of 4 bytes, detected.
+
+Not tested: reading or writing its contents, other card types, start at boot.
