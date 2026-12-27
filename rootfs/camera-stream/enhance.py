@@ -6,7 +6,8 @@ cv2.setNumThreads(2)
 W,H=1280,720; R=cv2.resize; AR=cv2.INTER_AREA; k3=np.ones((3,3),np.uint8); E=cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(17,17))
 B=lambda x,s:cv2.GaussianBlur(x,(0,0),s)
 class Mejora:
-    def __init__(s,velo=.6,abre=.9,tinte=.85,viveza=1.35,memoria=.12):
+    def __init__(s,velo=.6,abre=.9,tinte=.85,viveza=1.35,memoria=.12,nitidez=1.8):
+        s.nit=nitidez
         s.velo,s.abre,s.tinte,s.mem,s.viv=velo,abre,tinte,memoria,viveza; s.y=None; s.lib=None; s.k=None; s.t=None; s.mov=0
     def __call__(s,Y,U,V):
         w,h=W//8,H//8; f=Y.astype(np.float32); C=cv2.merge([U,V]).astype(np.float32)-128
@@ -30,6 +31,8 @@ class Mejora:
         if s.lib is not None: g=1+(g-1)*(1-.65*np.minimum(R(s.lib,(w,h),interpolation=AR)*1.2,1))   # menos aclarar donde aun hay grano
         G=g*255/(255-v)
         y=(x-R(v,(W,H)))*R(G,(W,H)); y-=np.maximum(y-215,0)*.35
+        # devuelve el detalle fino que se lleva la limpieza: en los bordes, no en el grano ni donde algo se mueve
+        d=y-cv2.GaussianBlur(y,(5,5),1.1); d=np.sign(d)*np.minimum(np.maximum(np.abs(d)-1.2,0),14)*s.nit; y+=d if s.lib is None else d*(1-.7*np.minimum(s.lib,1))
         # color: sin manchas (en pequeno, respetando bordes), sin el tinte de cada zona, y apagado en lo oscuro
         c=R(s.c,(W//4,H//4),interpolation=AR); c=np.dstack([cv2.bilateralFilter(c[:,:,i],7,24,2.5) for i in (0,1)])
         # el tinte que se quita es solo el verde de las pantallas: madera y piel se quedan como estan
