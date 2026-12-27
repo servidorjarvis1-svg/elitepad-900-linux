@@ -6,7 +6,7 @@ cv2.setNumThreads(2)
 W,H=1280,720; R=cv2.resize; AR=cv2.INTER_AREA; k3=np.ones((3,3),np.uint8); E=cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(17,17))
 B=lambda x,s:cv2.GaussianBlur(x,(0,0),s)
 class Mejora:
-    def __init__(s,velo=.6,abre=.9,tinte=.85,viveza=1.35,memoria=.12,nitidez=1.8):
+    def __init__(s,velo=.6,abre=.9,tinte=.85,viveza=1.35,memoria=.12,nitidez=.9):
         s.nit=nitidez
         s.velo,s.abre,s.tinte,s.mem,s.viv=velo,abre,tinte,memoria,viveza; s.y=None; s.lib=None; s.k=None; s.t=None; s.mov=0
     def __call__(s,Y,U,V):
