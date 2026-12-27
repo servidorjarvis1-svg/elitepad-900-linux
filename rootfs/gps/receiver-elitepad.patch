@@ -1,0 +1,33 @@
+--- a/Receiver.cpp
++++ b/Receiver.cpp
+@@ -145,6 +145,9 @@
+     return "$" + body + tail;
+ }
+ 
++extern "C" int openBoardC();
++static int openBoard() { return openBoardC(); }
++
+ Receiver::~Receiver() { stop(); }
+ 
+ void Receiver::rawLog(const char* dir, const uint8_t* data, size_t size) {
+@@ -691,7 +694,7 @@
+ int Receiver::start(ReceiverCallbacks callbacks) {
+     stop();
+ 
+-    int fd = open("/dev/gnss0", O_RDWR | O_CLOEXEC | O_NONBLOCK);
++    int fd = openBoard();
+     if (fd < 0) {
+         const int err = -errno;
+         std::lock_guard lock(stateMutex_);
+@@ -699,9 +702,9 @@
+         return err;
+     }
+ 
+-    if (access("/data/vendor/gnss/rawlog.enable", F_OK) == 0) {
++    if (access("/run/gps/rawlog.enable", F_OK) == 0) {
+         char path[64];
+-        std::snprintf(path, sizeof(path), "/data/vendor/gnss/raw-%lld.log",
++        std::snprintf(path, sizeof(path), "/run/gps/raw-%lld.log",
+                       static_cast<long long>(nowRealtimeMs() / 1000));
+         raw_ = std::fopen(path, "we");
+     }

@@ -1,0 +1,16 @@
+GPS receiver mode and Bluetooth pairing, 27 December 2026, kernel 7.3.4
+
+UART: after some use the interrupt of an HSU port stops arriving (/proc/interrupts frozen) while
+IIR reads c2, pending. Reloading the module does not bring it back. The GPS went silent after 24 s
+and the Bluetooth chip stopped answering. clv-uart now also looks at IIR from a timer: 20 ms
+normally, 0.5 ms once an interrupt was lost. With it both chips work at once. Cause not known.
+
+GPS: ASIC 0x2016f1f1, the id the n80xx receiver expects. Hs clock 79.425 MHz measured, 79.431
+expected, inside the error of the measure. Heartbeat 1 Hz for 50 minutes, 18 channels searching.
+Indoors, away from a window: 20 candidates, none tracked, best peak 7 (12 needed), no position.
+
+Bluetooth: with the default inquiry scan (11 ms every 1.28 s) a PC found the tablet in one of two
+searches. With a 50 ms window every 100 ms, interlaced: 4 of 4, each within 0.4 s.
+Paired with an Android phone; the A2DP source and its loopback appear.
+
+Not tested: GPS with a view of the sky, sound from the phone, start at boot of the new clv-uart.

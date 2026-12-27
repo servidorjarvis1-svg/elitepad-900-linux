@@ -30,10 +30,10 @@ Everything here was tested on real hardware. Lab notes are in Spanish (`docs/`,
 | Sensors (ST hub `SMO91D0`: accelerometer, gyroscope, compass, ambient light) | ✅ they read, 27 December 2026 | mainline `hid-sensor-*`, [`sensors-buttons.config`](kernel/7.x/config/sensors-buttons.config), [`results/sensors-buttons-2026-12-27.txt`](results/sensors-buttons-2026-12-27.txt) |
 | Buttons (power, Windows, volume, rotation lock) | 🟡 detected, presses not tested | mainline `soc_button_array`; `rootfs/buttons/` for the volume |
 | Backlight | ❌ | not in the display PWM registers |
-| Bluetooth (AR3002 on the HSU UART) | ✅ scans, 27 December 2026 | own UART glue [`kernel/7.x/uart/`](kernel/7.x/uart/) + [`rootfs/bluetooth/`](rootfs/bluetooth/) at 3686400 baud, the rate [found on the Dell Venue 8 Pro](https://github.com/ramonvanraaij/dell-venue-8-pro); [`results/bluetooth-2026-12-27.txt`](results/bluetooth-2026-12-27.txt) |
+| Bluetooth (AR3002 on the HSU UART) | ✅ scans and pairs with a phone, 27 December 2026 | own UART glue [`kernel/7.x/uart/`](kernel/7.x/uart/) + [`rootfs/bluetooth/`](rootfs/bluetooth/) at 3686400 baud, the rate [found on the Dell Venue 8 Pro](https://github.com/ramonvanraaij/dell-venue-8-pro); [`results/bluetooth-2026-12-27.txt`](results/bluetooth-2026-12-27.txt) |
 | NFC (NXP PN544) | ✅ reads cards, 27 December 2026 | mainline `pn544_i2c` + patch 0012, `rootfs/nfc/`; [`results/nfc-2026-12-27.txt`](results/nfc-2026-12-27.txt) |
 | 3G modem (HP hs3120, Huawei MU733) | 🟡 answers and hears the network, no SIM tried | mainline `cdc_mbim` + `option`, [`modem.config`](kernel/7.x/config/modem.config), `rootfs/modem/`; [`results/modem-gps-2026-12-27.txt`](results/modem-gps-2026-12-27.txt) |
-| GPS (BCM4751) | 🟡 the chip boots and identifies itself, no position | closed Broadcom protocol |
+| GPS (BCM4751) | 🟡 receiver runs, no position yet (only tried indoors) | free receiver from the Galaxy Note 10.1, [`rootfs/gps/`](rootfs/gps/); [`results/gps-bluetooth-2026-12-27.txt`](results/gps-bluetooth-2026-12-27.txt) |
 | Camera flash (LM3554) | ❌ | no driver loaded |
 | RTC | ❌ | no `/dev/rtc`; time comes from NTP |
 | Suspend / lid / deep C-states | ❌ | needs `idle=poll`; s2idle never resumes, with or without the GPU driver (`results/s2idle-*.txt`); lid handling disabled |
