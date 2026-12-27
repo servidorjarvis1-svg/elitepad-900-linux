@@ -40,7 +40,11 @@ Comments inside are in Spanish. In order:
 4. Cleans the colour at one quarter of the size and takes away the local tint, but only
    where it is cold, green or cyan: it comes from the screens in front, and wood stays warm.
 
+5. Looks once a second for a face (YuNet, from the OpenCV zoo, with OpenCV 4) and balances
+   the colour there so that skin looks like skin: the camera balances for the lamps behind,
+   and who sits in front has other light. It only finds where; it does not recognise anyone.
+
 The colour of the JPEG is BT.601. Label the H.264 with it (`setparams=range=tv:colorspace=smpte170m`)
 or browsers take 720p for BT.709 and move the colours. Do not convert: Frigate assumes 601.
 
-65 ms per frame with two threads of a server CPU, for 100 ms available at 10 fps.
+About 80 ms per frame with three threads of a busy server CPU: 9 of the 10 fps arrive.

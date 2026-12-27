@@ -85,4 +85,9 @@ Fine detail kept by enhance.py against the raw picture, still areas: it was 81 %
 on edges only it is about 90 %, more gave halos, with the same noise (1.3 against 3.1 raw).
 A light vertical stripe under the lamp stays at column 536 of 1280 whatever moves: glass or lens.
 
-Not tested: good light on the face.
+White screens and a lamp in front of the face, gain 151 at 100 ms. Skin, U and V against neutral
+  camera -8.6 -23.4 (green), enhance.py with the balance for the face -10.2 +6.7
+1920x1080 without JPEG, still furniture, exposure settled: over 360 cycles per picture height
+nothing stands out from the fixed pattern (0.22 to 0.30). 1280x720 loses no visible detail.
+
+Not tested: flicker of the balance when the face moves.
