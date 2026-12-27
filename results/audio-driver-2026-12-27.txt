@@ -1,8 +1,8 @@
-ALSA driver for the speakers of the HP ElitePad 900 G1
-======================================================
+ALSA driver for the HP ElitePad 900 G1: speakers and microphone
+===============================================================
 Date:    27 December 2026
 Machine: HP ElitePad 900 G1 (Atom Z2760), Debian 13 i386, Linux 7.3.4-elitepad
-Driver:  kernel/7.x/patches/0011-asoc-intel-clover-trail-rt5640-speakers.patch,
+Driver:  kernel/7.x/patches/0011-asoc-intel-clover-trail-rt5640.patch,
          built as modules for the kernel that was already installed
 Image:   realtek_fw_sst.bin from the Windows driver of the device (not included)
 
@@ -51,8 +51,31 @@ Mixer controls used
   'Speaker R Playback Switch' on
   'Speaker Channel Switch' on
 
+Microphone
+----------
+Self test: the tablet plays 1 kHz beeps at -24, -18 and -12 dBFS (speaker at 0 dB)
+and records them at the same time through DMIC2, capture volume 0 dB:
+  good microphone, level at 1 kHz: -54, -48, -42 dBFS, the same 6 dB steps
+  background between beeps:        -68 dBFS
+  DMIC1:                           digital silence, nothing connected
+  other microphone:                noise at -35 dBFS, no trace of the tone
+The bad one shares the data line and uses the falling edge of the clock. Five
+clock rates (256fs/3 to 256fs/12) gave the same noise. It may be broken or
+unplugged on this unit; the tablet was not opened. one_mic=2 records the good one
+on both channels.
+
+Voice: 20 s of normal speech were understood by a small Whisper model, with some
+wrong words. The recording peaked at -35 dBFS with +9 dB of gain, so the capture
+gain was raised to +30 dB (ADC Capture Volume 95, ADC Boost Gain 1).
+
+Left and right came out swapped in one recording that started together with
+playback. Not looked into. Ten recordings on their own were all right.
+
+Boot
+----
+The playback version loaded by itself after a reboot, with the volume kept. The
+version with the microphone was reloaded through modprobe and udev, not rebooted.
+
 Not done
 --------
-Headphones, microphone, suspend, high volume, more than ten minutes of playback.
-At the time of writing the modules had been loaded by hand; loading at boot was
-installed but not tried.
+Headphones, suspend, high volume, more than ten minutes of playback.

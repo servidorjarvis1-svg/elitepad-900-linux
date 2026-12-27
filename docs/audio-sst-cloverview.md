@@ -6,12 +6,11 @@ propio, cargado por MMIO). Sin el primero no hay sonido aunque el DSP arranque;
 sin el segundo no hay procesado de voz, pero el códec puede funcionar en
 `bypass` por I2S.
 
-## Estado a 27 de diciembre de 2026: driver ALSA para los altavoces
+## Estado a 27 de diciembre de 2026: driver ALSA, altavoces y micrófono
 
-Parche `kernel/7.x/patches/0011-asoc-intel-clover-trail-rt5640-speakers.patch`.
+Parche `kernel/7.x/patches/0011-asoc-intel-clover-trail-rt5640.patch`.
 Suenan `aplay`, PulseAudio y Chromium por los altavoces; medidas en
-`results/audio-driver-2026-12-27.txt`. Sin hacer: auriculares, micrófono y
-suspensión.
+`results/audio-driver-2026-12-27.txt`. Sin hacer: auriculares y suspensión.
 
 - **De dónde sale.** El driver antiguo de Bay Trail (`sound/soc/intel/baytrail`,
   retirado en la 5.10) usa los mismos mensajes y la misma estructura de 96 bytes
@@ -22,6 +21,16 @@ suspensión.
 - **Chasquido al empezar.** Aparece si el amplificador se enciende antes de que
   corra el BCLK. El pin `Speaker` se activa 20 ms después del `START` y se
   silencia antes del `STOP`.
+- **Micrófono.** Son dos digitales en la entrada `DMIC2`, como en la ElitePad 1000
+  G2 (`bytcr_rt5640.c`). Grabar es el mismo `ALLOC` con `operation = 1` y el canal
+  2, también como en el driver de Bay Trail. Mezclador: `Stereo ADC2 Mux` en
+  `DMIC2` y los dos `Stereo ADC MIX? ADC2 Switch` abiertos.
+- **Un micrófono malo.** Comparten línea de datos, uno en cada flanco del reloj. En
+  esta unidad el del flanco de bajada solo da ruido (-34 dBFS) con cinco
+  velocidades de reloj. `one_mic=2` usa el otro para los dos canales.
+- **Canales cruzados al grabar, sin resolver.** Una vez, al arrancar reproducción y
+  grabación a la vez, izquierda y derecha salieron cambiadas. Grabando solo, 10 de
+  10 correctas.
 - **Trampa al recargar módulos.** Al quitar la tarjeta, `rt5640_remove()` reinicia
   el códec pero la copia de registros de `regmap` no se entera: todo figura
   encendido y no suena. Hay que recargar también `snd-soc-rt5640`.

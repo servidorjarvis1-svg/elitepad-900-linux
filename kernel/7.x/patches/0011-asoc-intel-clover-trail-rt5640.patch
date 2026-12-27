@@ -1,8 +1,12 @@
-ASoC: Intel: speaker output on Clover Trail tablets with RT5640
+ASoC: Intel: speakers and microphones of Clover Trail tablets with RT5640
 
 Driver for the audio DSP (LPE) of the Atom Z2760 and a sound card for tablets
-with a Realtek RT5640. Playback only, 48 kHz stereo, built-in speakers. Tested
-on the HP ElitePad 900 G1 only.
+with a Realtek RT5640: playback on the built-in speakers and capture from the
+two digital microphones, at the same time, 48 kHz stereo. Tested on the HP
+ElitePad 900 G1 only.
+
+Both microphones share one data line. If one of them is dead, one_mic=1 or 2
+takes the other one for both channels.
 
 The firmware speaks the IPC of the legacy Bay Trail driver that was removed in
 v5.10; messages and structures come from there. Two things are new: the RAM of
@@ -44,7 +48,7 @@ of the Windows driver of the device, which is not redistributable.
 +	depends on X86_32 && ACPI && I2C
 +	select SND_SOC_RT5640
 +	help
-+	  Speaker output of Intel Clover Trail (Atom Z2760) tablets with a
++	  Speakers and microphones of Intel Clover Trail (Atom Z2760) tablets with a
 +	  Realtek RT5640 codec, through the audio DSP of the SoC. Tested on the
 +	  HP ElitePad 900 G1 only.
 +
@@ -60,7 +64,7 @@ of the Windows driver of the device, which is not redistributable.
 +obj-$(CONFIG_SND_SOC_INTEL_CLV_RT5640) += snd-soc-clv-sst.o snd-soc-clv-rt5640.o
 --- a/sound/soc/intel/clv/clv-rt5640.c
 +++ b/sound/soc/intel/clv/clv-rt5640.c
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,208 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Sound card for Clover Trail tablets with a Realtek RT5640
@@ -82,6 +86,7 @@ of the Windows driver of the device, which is not redistributable.
 +
 +static const struct snd_soc_dapm_widget clv_rt5640_widgets[] = {
 +	SND_SOC_DAPM_SPK("Speaker", NULL),
++	SND_SOC_DAPM_MIC("Internal Mic", NULL),
 +};
 +
 +static const struct snd_soc_dapm_route clv_rt5640_routes[] = {
@@ -89,6 +94,9 @@ of the Windows driver of the device, which is not redistributable.
 +	{ "Speaker", NULL, "SPOLN" },
 +	{ "Speaker", NULL, "SPORP" },
 +	{ "Speaker", NULL, "SPORN" },
++	/* two digital microphones; the mixer selects the input */
++	{ "DMIC1", NULL, "Internal Mic" },
++	{ "DMIC2", NULL, "Internal Mic" },
 +};
 +
 +/*
@@ -125,6 +133,9 @@ of the Windows driver of the device, which is not redistributable.
 +	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 +	struct snd_soc_component *codec = snd_soc_rtd_to_codec(rtd, 0)->component;
 +	struct clv_rt5640 *priv = snd_soc_card_get_drvdata(rtd->card);
++
++	if (substream->stream != SNDRV_PCM_STREAM_PLAYBACK)
++		return 0;
 +
 +	switch (cmd) {
 +	case SNDRV_PCM_TRIGGER_START:
@@ -173,6 +184,29 @@ of the Windows driver of the device, which is not redistributable.
 +	return snd_soc_dai_set_sysclk(codec, RT5640_SCLK_S_PLL1, rate * 512, SND_SOC_CLOCK_IN);
 +}
 +
++/*
++ * Both microphones share one data line, one on each edge of the clock. If one of
++ * them is dead its channel is only noise: take the other one for both channels.
++ */
++static int one_mic;
++module_param(one_mic, int, 0444);
++MODULE_PARM_DESC(one_mic, "Microphone for both channels: 0 both (default), 1 left only, 2 right only");
++
++static int clv_rt5640_init(struct snd_soc_pcm_runtime *rtd)
++{
++	struct snd_soc_component *codec = snd_soc_rtd_to_codec(rtd, 0)->component;
++	unsigned int mask = RT5640_DMIC_1L_LH_MASK | RT5640_DMIC_1R_LH_MASK |
++			    RT5640_DMIC_2L_LH_MASK | RT5640_DMIC_2R_LH_MASK;
++
++	/* reset default: left on the falling edge, right on the rising edge */
++	if (one_mic == 1)
++		snd_soc_component_update_bits(codec, RT5640_DMIC, mask, 0);
++	else if (one_mic == 2)
++		snd_soc_component_update_bits(codec, RT5640_DMIC, mask, mask);
++
++	return rt5640_dmic_enable(codec, false, false);
++}
++
 +static const struct snd_soc_ops clv_rt5640_ops = {
 +	.hw_params = clv_rt5640_hw_params,
 +	.hw_free = clv_rt5640_hw_free,
@@ -190,7 +224,7 @@ of the Windows driver of the device, which is not redistributable.
 +	.dai_fmt = SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBC_CFC,
 +	.ops = &clv_rt5640_ops,
 +	.nonatomic = 1,
-+	.playback_only = 1,
++	.init = clv_rt5640_init,
 +	SND_SOC_DAILINK_REG(audio),
 +};
 +
@@ -241,10 +275,10 @@ of the Windows driver of the device, which is not redistributable.
 +MODULE_ALIAS("platform:clv-rt5640");
 --- a/sound/soc/intel/clv/clv-sst.c
 +++ b/sound/soc/intel/clv/clv-sst.c
-@@ -0,0 +1,910 @@
+@@ -0,0 +1,954 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
-+ * Audio DSP (LPE) of Intel Clover Trail (Atom Z2760), playback only
++ * Audio DSP (LPE) of Intel Clover Trail (Atom Z2760)
 + *
 + * The firmware speaks the same IPC as the one of the legacy Bay Trail driver
 + * that was removed in v5.10. Messages and structures come from there:
@@ -346,7 +380,7 @@ of the Windows driver of the device, which is not redistributable.
 +
 +#define IPC_TIMEOUT_MS		500
 +#define CLV_TICK_US		500
-+#define CLV_STREAM_ID		1
++#define CLV_STREAMS		2	/* playback and capture, stream ids 1 and 2 */
 +
 +struct sst_byt_address_info {
 +	__le32 addr;
@@ -397,7 +431,7 @@ of the Windows driver of the device, which is not redistributable.
 +} __packed;
 +static_assert(sizeof(struct sst_byt_tstamp) == 0x4c);
 +
-+#define CLV_TSTAMP(field)	(MBOX_TSTAMP + CLV_STREAM_ID * sizeof(struct sst_byt_tstamp) + \
++#define CLV_TSTAMP(id, field)	(MBOX_TSTAMP + (id) * sizeof(struct sst_byt_tstamp) + \
 +				 offsetof(struct sst_byt_tstamp, field))
 +
 +/* firmware image */
@@ -423,6 +457,17 @@ of the Windows driver of the device, which is not redistributable.
 +	__le32 ram_offset;
 +	__le32 rsvd;
 +} __packed;
++
++struct clv_sst;
++
++struct clv_stream {
++	struct clv_sst *sst;
++	struct snd_pcm_substream *substream;
++	struct work_struct period_work;
++	u8 id;
++	bool allocated;
++	bool running;
++};
 +
 +struct clv_sst {
 +	struct device *dev;
@@ -450,10 +495,7 @@ of the Windows driver of the device, which is not redistributable.
 +
 +	struct mutex ipc_mutex;		/* one message at a time */
 +
-+	struct snd_pcm_substream *substream;
-+	struct work_struct period_work;
-+	bool allocated;
-+	bool running;
++	struct clv_stream stream[CLV_STREAMS];	/* by direction */
 +};
 +
 +static struct workqueue_struct *clv_wq;
@@ -540,8 +582,9 @@ of the Windows driver of the device, which is not redistributable.
 +		}
 +		break;
 +	case IPC_SST_PERIOD_ELAPSED:
-+		if (sst->running && IPC_STR(hdr) == CLV_STREAM_ID)
-+			queue_work(clv_wq, &sst->period_work);
++		i = IPC_STR(hdr) - 1;
++		if (i < CLV_STREAMS && sst->stream[i].running)
++			queue_work(clv_wq, &sst->stream[i].period_work);
 +		break;
 +	}
 +
@@ -580,23 +623,28 @@ of the Windows driver of the device, which is not redistributable.
 +static void clv_dsp_reset(struct clv_sst *sst)
 +{
 +	unsigned long flags;
++	int i;
 +
 +	spin_lock_irqsave(&sst->lock, flags);
 +	writel(CLV_CSR_RESET, sst->shim + SST_CSR);
 +	sst->echo = 0;
 +	sst->echo_sent = false;
 +	sst->waiting = false;
-+	sst->running = false;
++	for (i = 0; i < CLV_STREAMS; i++) {
++		sst->stream[i].running = false;
++		sst->stream[i].allocated = false;
++	}
 +	spin_unlock_irqrestore(&sst->lock, flags);
 +
-+	sst->allocated = false;
 +	sst->booted = false;
 +}
 +
 +/* Send a message and wait for its answer. Needs the timer running. */
-+static int clv_ipc(struct clv_sst *sst, u8 id, const void *data, size_t len)
++static int clv_ipc(struct clv_stream *stream, u8 id, const void *data, size_t len,
++		   struct sst_byt_str_type *answer)
 +{
-+	u32 hdr = IPC_BUSY | CLV_STREAM_ID << 8 | id;
++	struct clv_sst *sst = stream->sst;
++	u32 hdr = IPC_BUSY | stream->id << 8 | id;
 +	unsigned long flags;
 +	const u32 *w = data;
 +	unsigned int i;
@@ -631,12 +679,15 @@ of the Windows driver of the device, which is not redistributable.
 +	shim_wr(sst, SST_IPCX, hdr);
 +	spin_unlock_irqrestore(&sst->lock, flags);
 +
-+	if (wait_for_completion_timeout(&sst->reply_done, msecs_to_jiffies(IPC_TIMEOUT_MS)))
++	if (wait_for_completion_timeout(&sst->reply_done, msecs_to_jiffies(IPC_TIMEOUT_MS))) {
++		if (answer)
++			memcpy(answer, &sst->reply[1], sizeof(*answer));
 +		goto out;
++	}
 +	ret = -ETIMEDOUT;
 +dead:
-+	dev_err(sst->dev, "no answer to message %02x: ipcx %08x ipcd %08x lpesc %08x sc %08x\n",
-+		id, shim_rd(sst, SST_IPCX), shim_rd(sst, SST_IPCD),
++	dev_err(sst->dev, "no answer to message %02x of stream %u: ipcx %08x ipcd %08x lpesc %08x sc %08x\n",
++		id, stream->id, shim_rd(sst, SST_IPCX), shim_rd(sst, SST_IPCD),
 +		shim_rd(sst, SST_IPCLPESC), shim_rd(sst, SST_IPCSC));
 +	/* the next open loads the firmware again */
 +	clv_dsp_reset(sst);
@@ -794,29 +845,43 @@ of the Windows driver of the device, which is not redistributable.
 +	.buffer_bytes_max	= 384000,		/* 2 s */
 +};
 +
-+static void clv_period_work(struct work_struct *work)
++static struct clv_stream *clv_stream(struct snd_soc_component *component,
++				     struct snd_pcm_substream *substream)
 +{
-+	struct clv_sst *sst = container_of(work, struct clv_sst, period_work);
++	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
 +
-+	if (READ_ONCE(sst->running))
-+		snd_pcm_period_elapsed(sst->substream);
++	return &sst->stream[substream->stream];
 +}
 +
-+static int clv_stream_free(struct clv_sst *sst)
++static bool clv_in_use(struct clv_sst *sst)
++{
++	return sst->stream[0].substream || sst->stream[1].substream;
++}
++
++static void clv_period_work(struct work_struct *work)
++{
++	struct clv_stream *stream = container_of(work, struct clv_stream, period_work);
++
++	if (READ_ONCE(stream->running))
++		snd_pcm_period_elapsed(stream->substream);
++}
++
++static int clv_stream_free(struct clv_stream *stream)
 +{
 +	int ret;
 +
-+	if (!sst->allocated)
++	if (!stream->allocated)
 +		return 0;
-+	ret = clv_ipc(sst, IPC_IA_FREE_STREAM, NULL, 0);
-+	sst->allocated = false;
++	ret = clv_ipc(stream, IPC_IA_FREE_STREAM, NULL, 0, NULL);
++	stream->allocated = false;
 +	return ret;
 +}
 +
 +static int clv_pcm_open(struct snd_soc_component *component,
 +			struct snd_pcm_substream *substream)
 +{
-+	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++	struct clv_stream *stream = clv_stream(component, substream);
++	struct clv_sst *sst = stream->sst;
 +	int ret;
 +
 +	snd_soc_set_runtime_hwparams(substream, &clv_pcm_hardware);
@@ -828,23 +893,25 @@ of the Windows driver of the device, which is not redistributable.
 +	if (ret < 0)
 +		return ret;
 +
-+	sst->substream = substream;
++	stream->substream = substream;
 +	clv_poll(sst, true);
 +	ret = clv_boot(sst);
-+	if (ret)
-+		clv_poll(sst, false);
++	if (ret) {
++		stream->substream = NULL;
++		clv_poll(sst, clv_in_use(sst));
++	}
 +	return ret;
 +}
 +
 +static int clv_pcm_close(struct snd_soc_component *component,
 +			 struct snd_pcm_substream *substream)
 +{
-+	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++	struct clv_stream *stream = clv_stream(component, substream);
 +
-+	clv_stream_free(sst);
-+	clv_poll(sst, false);
-+	cancel_work_sync(&sst->period_work);
-+	sst->substream = NULL;
++	clv_stream_free(stream);
++	cancel_work_sync(&stream->period_work);
++	stream->substream = NULL;
++	clv_poll(stream->sst, clv_in_use(stream->sst));
 +	return 0;
 +}
 +
@@ -852,7 +919,7 @@ of the Windows driver of the device, which is not redistributable.
 +			   struct snd_pcm_substream *substream)
 +{
 +	/* the DSP must let go of the buffer before it is given back */
-+	int ret = clv_stream_free(snd_soc_component_get_drvdata(component));
++	int ret = clv_stream_free(clv_stream(component, substream));
 +
 +	/* on error the DSP is already in reset */
 +	return ret == -ETIMEDOUT ? 0 : ret;
@@ -861,22 +928,21 @@ of the Windows driver of the device, which is not redistributable.
 +static int clv_pcm_sync_stop(struct snd_soc_component *component,
 +			     struct snd_pcm_substream *substream)
 +{
-+	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
-+
-+	cancel_work_sync(&sst->period_work);
++	cancel_work_sync(&clv_stream(component, substream)->period_work);
 +	return 0;
 +}
 +
 +static int clv_pcm_prepare(struct snd_soc_component *component,
 +			   struct snd_pcm_substream *substream)
 +{
-+	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++	struct clv_stream *stream = clv_stream(component, substream);
++	struct clv_sst *sst = stream->sst;
 +	struct snd_pcm_runtime *runtime = substream->runtime;
 +	struct sst_byt_alloc_params p = {
 +		.str_type = {
 +			.codec_type = 1,		/* PCM */
 +			.str_type = 1,			/* music */
-+			.operation = 0,			/* playback */
++			.operation = substream->stream,	/* 0 playback, 1 capture */
 +			.time_slots = 3,
 +			.reserved = 1,			/* as the Windows driver sends it */
 +		},
@@ -895,28 +961,28 @@ of the Windows driver of the device, which is not redistributable.
 +			},
 +		},
 +	};
-+	const struct sst_byt_str_type *res = (const void *)&sst->reply[1];
++	struct sst_byt_str_type res;
 +	unsigned int i;
 +	int ret;
 +
 +	ret = clv_boot(sst);		/* after a suspend or a lost DSP */
 +	if (ret)
 +		return ret;
-+	ret = clv_stream_free(sst);
++	ret = clv_stream_free(stream);
 +	if (ret)
 +		return ret;
 +
 +	for (i = 0; i < sizeof(struct sst_byt_tstamp); i += 4)
-+		writel(0, sst->mbox + CLV_TSTAMP(ring_buffer_counter) + i);
++		writel(0, sst->mbox + CLV_TSTAMP(stream->id, ring_buffer_counter) + i);
 +
-+	ret = clv_ipc(sst, IPC_IA_ALLOC_STREAM, &p, sizeof(p));
++	ret = clv_ipc(stream, IPC_IA_ALLOC_STREAM, &p, sizeof(p), &res);
 +	if (ret)
 +		return ret;
-+	if (res->result) {
-+		dev_err(sst->dev, "stream refused, %u\n", le16_to_cpu(res->result));
++	if (res.result) {
++		dev_err(sst->dev, "stream %u refused, %u\n", stream->id, le16_to_cpu(res.result));
 +		return -EINVAL;
 +	}
-+	sst->allocated = true;
++	stream->allocated = true;
 +	return 0;
 +}
 +
@@ -924,21 +990,21 @@ of the Windows driver of the device, which is not redistributable.
 +static int clv_pcm_trigger(struct snd_soc_component *component,
 +			   struct snd_pcm_substream *substream, int cmd)
 +{
-+	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
++	struct clv_stream *stream = clv_stream(component, substream);
 +	__le32 offset = 0;
 +	int ret;
 +
 +	switch (cmd) {
 +	case SNDRV_PCM_TRIGGER_START:
-+		WRITE_ONCE(sst->running, true);
-+		ret = clv_ipc(sst, IPC_IA_START_STREAM, &offset, sizeof(offset));
++		WRITE_ONCE(stream->running, true);
++		ret = clv_ipc(stream, IPC_IA_START_STREAM, &offset, sizeof(offset), NULL);
 +		if (ret)
-+			WRITE_ONCE(sst->running, false);
++			WRITE_ONCE(stream->running, false);
 +		return ret;
 +	case SNDRV_PCM_TRIGGER_STOP:
 +	case SNDRV_PCM_TRIGGER_SUSPEND:
-+		WRITE_ONCE(sst->running, false);
-+		return clv_ipc(sst, IPC_IA_DROP_STREAM, NULL, 0);
++		WRITE_ONCE(stream->running, false);
++		return clv_ipc(stream, IPC_IA_DROP_STREAM, NULL, 0, NULL);
 +	default:
 +		return -EINVAL;
 +	}
@@ -958,8 +1024,8 @@ of the Windows driver of the device, which is not redistributable.
 +static snd_pcm_uframes_t clv_pcm_pointer(struct snd_soc_component *component,
 +					 struct snd_pcm_substream *substream)
 +{
-+	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
-+	u64 pos = clv_counter(sst, CLV_TSTAMP(ring_buffer_counter));
++	struct clv_stream *stream = clv_stream(component, substream);
++	u64 pos = clv_counter(stream->sst, CLV_TSTAMP(stream->id, ring_buffer_counter));
 +
 +	return bytes_to_frames(substream->runtime, do_div(pos, snd_pcm_lib_buffer_bytes(substream)));
 +}
@@ -968,10 +1034,12 @@ of the Windows driver of the device, which is not redistributable.
 +static snd_pcm_sframes_t clv_pcm_delay(struct snd_soc_component *component,
 +				       struct snd_pcm_substream *substream)
 +{
-+	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
-+	u64 hw = clv_counter(sst, CLV_TSTAMP(hardware_counter));
-+	u64 rd = clv_counter(sst, CLV_TSTAMP(ring_buffer_counter));
++	struct clv_stream *stream = clv_stream(component, substream);
++	u64 hw = clv_counter(stream->sst, CLV_TSTAMP(stream->id, hardware_counter));
++	u64 rd = clv_counter(stream->sst, CLV_TSTAMP(stream->id, ring_buffer_counter));
 +
++	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
++		return 0;
 +	if (rd <= hw || rd - hw > snd_pcm_lib_buffer_bytes(substream))
 +		return 0;
 +	return bytes_to_frames(substream->runtime, rd - hw);
@@ -998,8 +1066,7 @@ of the Windows driver of the device, which is not redistributable.
 +	struct clv_sst *sst = snd_soc_component_get_drvdata(component);
 +
 +	/* a stream that was open calls prepare, and that starts the DSP */
-+	if (sst->substream)
-+		clv_poll(sst, true);
++	clv_poll(sst, clv_in_use(sst));
 +	return 0;
 +}
 +
@@ -1022,6 +1089,13 @@ of the Windows driver of the device, which is not redistributable.
 +	.name = "clv-ssp3",
 +	.playback = {
 +		.stream_name = "SSP3 Playback",
++		.channels_min = 2,
++		.channels_max = 2,
++		.rates = SNDRV_PCM_RATE_48000,
++		.formats = SNDRV_PCM_FMTBIT_S16_LE,
++	},
++	.capture = {
++		.stream_name = "SSP3 Capture",
 +		.channels_min = 2,
 +		.channels_max = 2,
 +		.rates = SNDRV_PCM_RATE_48000,
@@ -1053,7 +1127,7 @@ of the Windows driver of the device, which is not redistributable.
 +	struct device *dev = &pdev->dev;
 +	struct platform_device *card;
 +	struct clv_sst *sst;
-+	int ret;
++	int i, ret;
 +
 +	sst = devm_kzalloc(dev, sizeof(*sst), GFP_KERNEL);
 +	if (!sst)
@@ -1063,7 +1137,11 @@ of the Windows driver of the device, which is not redistributable.
 +	mutex_init(&sst->ipc_mutex);
 +	init_completion(&sst->boot_done);
 +	init_completion(&sst->reply_done);
-+	INIT_WORK(&sst->period_work, clv_period_work);
++	for (i = 0; i < CLV_STREAMS; i++) {
++		sst->stream[i].sst = sst;
++		sst->stream[i].id = i + 1;
++		INIT_WORK(&sst->stream[i].period_work, clv_period_work);
++	}
 +	hrtimer_setup(&sst->timer, clv_tick, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 +	platform_set_drvdata(pdev, sst);
 +
