@@ -1,0 +1,11 @@
+[Unit]
+Description=Botones de la tableta (volumen)
+After=systemd-udevd.service
+
+[Service]
+ExecStart=/usr/local/bin/tablet-buttons
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""tablet-buttons: los botones de la tableta. Volumen +/- cambia el volumen (y se repite si se mantiene).
+Encendido, Windows y bloqueo de giro solo se apuntan en el registro: aun no tienen funcion asignada."""
+import os, pwd, select, struct, subprocess, time
+F = 'llHHi'; N = struct.calcsize(F); USUARIO = 'user'      # el dueno de la sesion
+NOMBRE = {114: 'volumen -', 115: 'volumen +', 116: 'encendido', 125: 'windows', 561: 'bloqueo de giro'}
+TOPE = 90                     # por encima los altavoces no estan probados
+
+
+def abre():
+    o = []
+    for e in sorted(os.listdir('/sys/class/input')):
+        if e.startswith('event') and open('/sys/class/input/%s/device/name' % e).read().strip() == 'gpio-keys':
+            o.append(os.open('/dev/input/' + e, os.O_RDONLY))
+    return o
+
+
+def pactl(*a):
+    u = pwd.getpwnam(USUARIO).pw_uid
+    r = subprocess.run(['runuser', '-u', USUARIO, '--', 'env', 'LC_ALL=C', 'XDG_RUNTIME_DIR=/run/user/%d' % u, 'pactl', *a], capture_output=True, text=True, timeout=5)
+    return r.stdout
+
+
+def volumen(d):
+    v = int(pactl('get-sink-volume', '@DEFAULT_SINK@').split('%')[0].split()[-1]); n = max(0, min(max(TOPE, v), v + d))
+    pactl('set-sink-volume', '@DEFAULT_SINK@', '%d%%' % n); print('volumen %d%% -> %d%%' % (v, n), flush=True)
+
+
+def main():
+    fs = abre()
+    while not fs: time.sleep(5); fs = abre()
+    print('escuchando %d dispositivos de botones' % len(fs), flush=True); pulsado = None; otra = 0
+    while True:
+        for f in select.select(fs, [], [], .1 if pulsado else None)[0]:
+            _, _, t, c, v = struct.unpack(F, os.read(f, N))
+            if t != 1 or v == 2: continue
+            print('%s %s' % (NOMBRE.get(c, c), 'pulsado' if v else 'suelto'), flush=True)
+            if c in (114, 115): pulsado = (5 if c == 115 else -5) if v else None; otra = 0
+        if pulsado and time.monotonic() >= otra:
+            try: volumen(pulsado)
+            except Exception as e: print('volumen:', type(e).__name__, e, flush=True)
+            otra = time.monotonic() + (.5 if not otra else .2)
+
+
+main()

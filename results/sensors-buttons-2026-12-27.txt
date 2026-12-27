@@ -1,0 +1,18 @@
+Sensors and buttons, 27 December 2026, kernel 7.3.4, mainline drivers built as modules
+(kernel/7.x/config/sensors-buttons.config)
+
+hid-sensor-hub 0018:0483:91D1: I2C HID v1.00 Device [SMO91D0:00 0483:91D1]
+als            in_illuminance_raw 21, scale 1
+accel_3d       -49 -1009 -328, scale 0.00980665 (10.4 m/s2 in all)
+gyro_3d        490 840 -630, scale 0.000017453
+magn_3d        -1139130 -4060869 -995121, scale 0.000001
+incli_3d       7181 -263 25117, scale 0.000174532
+dev_rotation   325660 -487921 -651075 481641, scale 0.000001
+
+soc_button_array on INTCFD9 (PNP0C40), GPO0 pins: power 49, home 30, volume up 48,
+volume down 31, rotation lock 47. All five lines get their interrupt.
+
+Backlight: _BCM only notifies the Windows driver. BLC_PWM_CTL2 (0x61250) and BLC_PWM_CTL
+(0x61254) read 0 with the panel lit and PIPEACONF 0xE0000000: not driven from there.
+
+Not tested: a press of each button, loading at boot, calibration of the sensors.
