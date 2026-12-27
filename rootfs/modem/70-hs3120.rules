@@ -1,0 +1,2 @@
+# HP hs3120 (Huawei MU733): AT ports, the option driver does not know the id
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="03f0", ATTR{idProduct}=="4d1d", RUN+="/bin/sh -c 'modprobe cdc_mbim; modprobe option; echo 03f0 4d1d > /sys/bus/usb-serial/drivers/option1/new_id'"

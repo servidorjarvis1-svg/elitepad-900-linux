@@ -1,0 +1,16 @@
+3G modem and GPS, 27 December 2026, kernel 7.3.4
+
+Modem HP hs3120 (USB 03f0:4d1d): Huawei MU733, firmware 12.103.14.07.00
+cdc_mbim gives cdc-wdm0 and a network interface; option, with the id added by hand, three ports.
+ttyUSB0 (ff/02/02) takes AT commands: AT+CGMI, AT+CGMM, AT+CGMR, AT+CFUN? answer.
+ttyUSB1 sends ^RSSI: 10 to 14 on its own: it hears the network. No SIM in it: AT+CPIN? is ERROR.
+The GPS commands of Huawei (AT^WPDGP and the rest) give ERROR: this module has no GPS.
+
+GPS BCM4751 on the second HSU UART (ttyS1 with clv-uart), 115200 8N1.
+GPO1 12 and 76 both high, then bytes 0x80: it starts talking. With only one of the two high, silence.
+  a5 93 04 00 14 00 01 ...   MEIF state report
+  a5 93 08 00 48 00 02 ...   MEIF configuration values
+the same start that Replicant documents for this chip. A position needs the patch and the second
+protocol of Broadcom, which are not public.
+
+Not tested: a call or data with a SIM, a position.
