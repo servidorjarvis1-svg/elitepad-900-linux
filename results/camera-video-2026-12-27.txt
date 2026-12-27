@@ -62,4 +62,10 @@ Longer frames before more gain (gain_first), front, 1280x720, dim room, two roun
 1920x1080 against 1280x720 scaled up, 40 frames averaged: no more real detail.
 The driver of HP in Windows, same dim room: mean 4 of 255, only the lamps are visible.
 
-Not tested: good light, blur of a person who moves.
+A person who moves blurs at 100 ms. Now 67 ms with gain up to 112 (7x), and 100 ms
+only when darker than that. Face still soft in fast movements.
+The temporal filter of the server mixed frames too. Same recording, rms change of what
+moves: thresholds 0.05/0.10 1.56, thresholds 0.02/0.04 0.56. Noise left: more, 3.3 % raw
+goes to 3.1 % and not to 2.1 %.
+
+Not tested: good light.

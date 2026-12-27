@@ -19,7 +19,7 @@ In the go2rtc section of Frigate:
 ```yaml
 streams:
   tablet:
-    - ffmpeg:http://frigate:{FRIGATE_TABLET_KEY}@TABLET:1984/api/stream.mjpeg?src=front#input=tablet#video=h264#raw=-r 10 -g 20 -crf 21 -vf fps=10,atadenoise=0a=0.05:0b=0.1:1a=0.08:1b=0.16:2a=0.08:2b=0.16:s=5,unsharp=5:5:0.5:3:3:0
+    - ffmpeg:http://frigate:{FRIGATE_TABLET_KEY}@TABLET:1984/api/stream.mjpeg?src=front#input=tablet#video=h264#raw=-r 10 -g 20 -crf 21 -vf fps=10,atadenoise=0a=0.02:0b=0.04:1a=0.08:1b=0.16:2a=0.08:2b=0.16:s=5,unsharp=5:5:0.3:3:3:0
 ffmpeg:
   tablet: -hide_banner -use_wallclock_as_timestamps 1 -fflags nobuffer -flags low_delay -i {input}
 ```
