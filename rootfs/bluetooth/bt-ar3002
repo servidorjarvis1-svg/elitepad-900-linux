@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Power up the ElitePad's AR3002 and hand it to the kernel as hci0.
+The ROM talks at 3686400 baud (the ACPI value); btattach cannot set that, it takes termios2.
+The rate was found by Ramon van Raaij on the same chip: https://github.com/ramonvanraaij/dell-venue-8-pro"""
+import fcntl, glob, os, select, signal, struct, sys, termios, time
+BAUD, PIN = 3686400, 14
+TCGETS2, TCSETS2, TIOCSETD, PROTO = 0x802C542A, 0x402C542B, 0x5423, 0x400455C8
+
+
+def puerto():
+    for d in glob.glob('/sys/bus/platform/devices/INT33BC:*'):
+        if open(d + '/firmware_node/path').read().strip() == '\\_SB_.URT0':
+            t = [os.path.basename(x) for x in glob.glob('/sys/class/tty/ttyS*') if os.path.realpath(x).startswith(os.path.realpath(d) + '/')]
+            if t: return '/dev/' + t[0]
+    sys.exit('no esta el puerto URT0: ¿modulo clv_uart cargado?')
+
+
+def chip_gpio():
+    for d in glob.glob('/sys/bus/gpio/devices/gpiochip*'):
+        if 'INT33B2:01' in os.path.realpath(d): return '/dev/' + os.path.basename(d)
+    sys.exit('no esta GPO1')
+
+
+def linea(v):
+    f = os.open(chip_gpio(), os.O_RDONLY); b = bytearray(364)
+    struct.pack_into('<I', b, 0, PIN); struct.pack_into('<I', b, 256, 2); b[260] = v; b[324:333] = b'bluetooth'; struct.pack_into('<I', b, 356, 1)
+    fcntl.ioctl(f, 0xC16CB403, b); os.close(f); return struct.unpack_from('<i', b, 360)[0]
+
+
+def pon(h, v): b = bytearray(64); b[0] = v; fcntl.ioctl(h, 0xC040B409, b)
+
+
+def main():
+    h = linea(0); time.sleep(.1); pon(h, 1); time.sleep(.5); f = os.open(puerto(), os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    a = bytearray(44); fcntl.ioctl(f, TCGETS2, a); c = struct.unpack_from('<4I', a)[2]; c = (c & ~0x100F & ~0x100F0000) | 0x1000 | 0x30 | 0x80 | 0x800 | 0x80000000
+    struct.pack_into('<4I', a, 0, 0, 0, c, 0); struct.pack_into('<2I', a, 36, BAUD, BAUD); fcntl.ioctl(f, TCSETS2, a); termios.tcflush(f, termios.TCIOFLUSH); time.sleep(.1)
+    for _ in range(3):
+        os.write(f, bytes.fromhex('01030c00')); r = b''; e = time.time() + 1
+        while time.time() < e and len(r) < 7:
+            if select.select([f], [], [], .1)[0]: r += os.read(f, 64)
+        if r == bytes.fromhex('040e0401030c00'): break
+    else: sys.exit('el chip no contesta: ' + r.hex(' '))
+    fcntl.ioctl(f, TIOCSETD, struct.pack('<i', 15)); fcntl.ioctl(f, PROTO, 0)      # N_HCI, H4
+    print('Bluetooth en marcha en %s a %d' % (puerto(), BAUD), flush=True)
+    s = []; signal.signal(signal.SIGTERM, lambda *_: s.append(1))
+    while not s: signal.pause()
+    fcntl.ioctl(f, TIOCSETD, struct.pack('<i', 0)); os.close(f); pon(h, 0)
+
+
+main()

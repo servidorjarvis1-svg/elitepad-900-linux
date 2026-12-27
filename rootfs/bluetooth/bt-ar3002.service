@@ -1,0 +1,13 @@
+[Unit]
+Description=Bluetooth AR3002 por puerto serie
+Before=bluetooth.service
+
+[Service]
+ExecStartPre=/sbin/modprobe clv-uart
+ExecStartPre=/sbin/modprobe hci_uart
+ExecStart=/usr/local/sbin/bt-ar3002
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

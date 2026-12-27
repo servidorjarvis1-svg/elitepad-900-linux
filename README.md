@@ -30,7 +30,8 @@ Everything here was tested on real hardware. Lab notes are in Spanish (`docs/`,
 | Sensors (ST hub `SMO91D0`: accelerometer, gyroscope, compass, ambient light) | ✅ they read, 27 December 2026 | mainline `hid-sensor-*`, [`sensors-buttons.config`](kernel/7.x/config/sensors-buttons.config), [`results/sensors-buttons-2026-12-27.txt`](results/sensors-buttons-2026-12-27.txt) |
 | Buttons (power, Windows, volume, rotation lock) | 🟡 detected, presses not tested | mainline `soc_button_array`; `rootfs/buttons/` for the volume |
 | Backlight | ❌ | not in the display PWM registers |
-| Bluetooth (AR3002), NFC (NXP6011), GPS (BCM4751), 3G (HP hs3120), camera flash (LM3554) | ❌ no driver loaded | described in ACPI or seen on USB |
+| Bluetooth (AR3002 on the HSU UART) | ✅ scans, 27 December 2026 | own UART glue [`kernel/7.x/uart/`](kernel/7.x/uart/) + [`rootfs/bluetooth/`](rootfs/bluetooth/) at 3686400 baud, the rate [found on the Dell Venue 8 Pro](https://github.com/ramonvanraaij/dell-venue-8-pro); [`results/bluetooth-2026-12-27.txt`](results/bluetooth-2026-12-27.txt) |
+| NFC (NXP6011), GPS (BCM4751), 3G (HP hs3120), camera flash (LM3554) | ❌ no driver loaded | described in ACPI or seen on USB |
 | RTC | ❌ | no `/dev/rtc`; time comes from NTP |
 | Suspend / lid / deep C-states | ❌ | needs `idle=poll`; s2idle never resumes, with or without the GPU driver (`results/s2idle-*.txt`); lid handling disabled |
 

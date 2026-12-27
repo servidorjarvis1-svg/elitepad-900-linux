@@ -1,0 +1,13 @@
+Bluetooth AR3002, 27 December 2026, kernel 7.3.4
+
+clv-uart INT33BC:00 (0xffa28080): ttyS0, INT33BC:01 (GPS): ttyS1, INT33BC:02: ttyS2, all TI16750
+Port in loopback: 55 aa 01 02 -> 55 aa 01 02
+Power: GPO1 pin 14 (ACPI _CRS of BTH0). CTS rises when it goes high.
+115200 and every standard rate up to 3000000: no answer
+3686400 (the rate in the UartSerialBusV2 of the DSDT):
+  1e fc (Atheros version) -> 04 0e 12 01 1e fc 00 01 02 02 01 32 00 00 00 02 01 01 00 21 02   ROM 0x01020201
+  HCI reset               -> 04 0e 04 01 03 0c 00
+  HCI version             -> 04 0e 0c 01 01 10 00 06 02 01 06 45 00 01 00   Bluetooth 4.0, Atheros
+No firmware download. BlueZ 5.82: powered, 8 devices seen in a 15 s scan.
+
+Not tested: pairing, audio, range, use together with Wi-Fi, start at boot.
