@@ -1,0 +1,20 @@
+Cameras of the HP ElitePad 900 G1 with clv-isp, 2026-12-27
+Debian 13 i386, kernel 7.3.4. Room almost dark.
+
+Sizes and formats, 6 frames each with ffmpeg
+  front  YUYV 1280x720 640x480 640x360 320x240, NV12 and YUV420 1280x720   all right
+  rear   the same                                                         all right
+  1920x1080 and 1600x1200: not possible with the preview pipe, not offered
+
+Speed, front, 1280x720 YUYV
+  fixed exposure          20 frames in 664 ms, 30 fps
+  automatic, in the dark  10 fps, the frames get longer to collect light
+
+3 minutes without stopping, front, automatic exposure
+  1808 frames, longest gap 106 ms, no gap above 1.6 times the median
+  processor time of the driver thread: 4 %
+
+Open, 5 frames, close, changing camera every time
+  40 of 40 right, no kernel messages, no memory lost, ISP without power at the end
+
+Not tested: colour and focus with good light, suspend, start after a reboot.

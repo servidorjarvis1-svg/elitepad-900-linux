@@ -149,6 +149,10 @@ leerla con visión.
 
 ## Cámaras: ISP2300 (CSS 1.5), no el atomisp de mainline
 
+> **Hecho el 27-12-2026**: las dos dan vídeo hasta 1280×720 con un driver propio
+> ([`kernel/7.x/camera/`](../kernel/7.x/camera/)). Lo que sigue es la estimación
+> anterior, que se quedó muy larga: el código CSS de Intel compila casi sin cambios.
+
 - El ISP es **PCI `8086:08d0`** en `00:03.0` (visto en el arranque real),
   `CONFIG_ISP2300` / CSS 1.5 en la referencia Android. El `atomisp` de
   `drivers/staging` solo cubre ISP2400/2401 (Bay Trail / Cherry Trail): **no

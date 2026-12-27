@@ -1,0 +1,69 @@
+--- a/css/sh_css.c
++++ b/css/sh_css.c
+@@ -4234,7 +4234,7 @@
+ 	sh_css_dtrace(SH_DBG_TRACE,
+ 		"sh_css_start() enter: pipe_id=%d\n", pipe_id);
+ #ifdef __KERNEL__
+-	printk("sh_css_start() enter: pipe_id=%d\n", pipe_id);
++	pr_debug("sh_css_start() enter: pipe_id=%d\n", pipe_id);
+ #endif
+ 
+ 	switch (pipe_id) {
+@@ -4318,7 +4318,7 @@
+ 	sh_css_sp_set_sp_running(false);
+ 	sh_css_sp_uninit_pipeline(pipe);
+ #ifdef __KERNEL__
+-	printk("STOP_FUNC: reach point 1\n");
++	pr_debug("STOP_FUNC: reach point 1\n");
+ #endif
+ 	while (!sh_css_sp_has_terminated() && timeout) {
+ 		timeout--;
+@@ -4330,7 +4330,7 @@
+ #endif
+ 	}
+ #ifdef __KERNEL__
+-	printk("STOP_FUNC: reach point 2\n");
++	pr_debug("STOP_FUNC: reach point 2\n");
+ #endif
+ 	while (timeout && !isp_ctrl_getbit(ISP0_ID, ISP_SC_REG, ISP_IDLE_BIT)) {
+ 		timeout--;
+@@ -4342,7 +4342,7 @@
+ #endif
+ 	}
+ #ifdef __KERNEL__
+-	printk("STOP_FUNC: reach point 3\n");
++	pr_debug("STOP_FUNC: reach point 3\n");
+ #endif
+ 
+ 	for (i = 0; i < MAX_HMM_BUFFER_NUM; i++) {
+--- a/css/sh_css_debug.c
++++ b/css/sh_css_debug.c
+@@ -1918,7 +1918,7 @@
+ 				/* Last space found, copy till that space */
+ 				if (p >= sizeof(enable_info1))
+ 					return;
+-				strncpy(enable_info1, ei, p);
++				strscpy_pad(enable_info1, ei, p);
+ 				enable_info1[p] = '\0';
+ 
+ 				ei += p+1;
+@@ -1940,7 +1940,7 @@
+ 						p--;
+ 					if (p >= sizeof(enable_info2))
+ 						return;
+-					strncpy(enable_info2, ei, p);
++					strscpy_pad(enable_info2, ei, p);
+ 					enable_info2[p] = '\0';
+ 					ei += p+1;
+ 					strcpy(enable_info3, ei);
+--- a/css/sh_css_sp.c
++++ b/css/sh_css_sp.c
+@@ -927,7 +927,7 @@
+ 	sh_css_dtrace(SH_DBG_TRACE,
+ 		"sp_init_stage(): load binary: %s\n", binary_name);
+ #ifdef __KERNEL__
+-	printk(KERN_ERR "load binary: %s\n", binary_name);
++	pr_debug("load binary: %s\n", binary_name);
+ #endif
+ 
+ 	sh_css_sp_init_stage(binary,

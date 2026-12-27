@@ -1,0 +1,10 @@
+css/
+clv-access.c
+clv-ov2720.h
+*.o
+*.ko
+*.mod
+*.mod.c
+.*.cmd
+modules.order
+Module.symvers
