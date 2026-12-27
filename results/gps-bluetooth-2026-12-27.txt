@@ -13,4 +13,6 @@ Bluetooth: with the default inquiry scan (11 ms every 1.28 s) a PC found the tab
 searches. With a 50 ms window every 100 ms, interlaced: 4 of 4, each within 0.4 s.
 Paired with an Android phone; the A2DP source and its loopback appear.
 
-Not tested: GPS with a view of the sky, sound from the phone, start at boot of the new clv-uart.
+Music from the phone plays through the speakers of the tablet.
+
+Not tested: GPS with a view of the sky, start at boot of the new clv-uart.
