@@ -37,6 +37,10 @@ Comments inside are in Spanish. In order:
    in big blocks: the noise of colour of this sensor looks like movement.
 2. Takes away the veil that the lamps leave: the darkest thing around each point.
 3. Opens the middle tones by the brightness around, less where it has just moved.
-4. Cleans the colour at one eighth of the size and takes part of the local tint away.
+4. Cleans the colour at one quarter of the size and takes away the local tint, but only
+   towards green: it comes from the screens in front, and wood and skin must stay warm.
+
+The colour of the JPEG is BT.601. Label the H.264 with it (`setparams=range=tv:colorspace=smpte170m`)
+or browsers take 720p for BT.709 and move the colours. Do not convert: Frigate assumes 601.
 
 65 ms per frame with two threads of a server CPU, for 100 ms available at 10 fps.

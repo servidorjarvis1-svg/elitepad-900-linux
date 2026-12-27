@@ -161,6 +161,7 @@ struct clv_isp {
 	struct sh_css_dp_config dp;
 	struct sh_css_gc_config gc;
 	struct sh_css_cc_config cc;
+	struct sh_css_macc_table macc;
 	struct sh_css_shading_table shading;
 	u16 shading_data[SH_CSS_SC_NUM_COLORS][LENS_W * LENS_H];
 };
@@ -350,6 +351,7 @@ static u16 clv_at(const u16 *t, unsigned int gain)
 static void clv_tune(struct clv_isp *isp, const struct clv_sensor *s)
 {
 	static const u16 saturation[5] = { 100, 100, 95, 80, 55 };
+	static const u16 by_hue[5] = { 100, 100, 50, 0, 0 };
 	const struct clv_tuning *t = s->tuning;
 	unsigned int g = isp->sgain;
 	u16 ob = obtest >= 0 ? obtest : clv_at(t->ob, g);
@@ -392,6 +394,17 @@ static void clv_tune(struct clv_isp *isp, const struct clv_sensor *s)
 	};
 	for (int i = 3; i < 9; i++)
 		isp->cc.matrix[i] = isp->cc.matrix[i] * (nr[5] >= 0 ? nr[5] : (int)clv_at(saturation, g)) / 100;
+	/*
+	 * The table of HP stretches some hues up to three times. With little light
+	 * that turns the shadows green, so go to the neutral one (1.0 is 8192).
+	 */
+	for (int i = 0; i < ARRAY_SIZE(isp->macc.data); i++) {
+		int one = i % 4 == 0 || i % 4 == 3 ? 8192 : 0;
+
+		isp->macc.data[i] = one + (t->macc.data[i] - one) * (int)clv_at(by_hue, g) / 100;
+	}
+	if (tune & 2)
+		sh_css_set_macc_table(&isp->macc);
 	sh_css_set_cc_config(&isp->cc);
 	sh_css_set_ob_config(&isp->ob);
 	sh_css_set_nr_config(&isp->nr);
@@ -458,8 +471,6 @@ static int clv_css_up(struct clv_isp *isp)
 		isp->gc.gain_k2 = t->gc_k2;
 		sh_css_set_gc_config(&isp->gc);
 	}
-	if (tune & 2)
-		sh_css_set_macc_table(&t->macc);
 	clv_tune(isp, isp->active->sensor);
 	clv_wb(isp);
 	if (tune & 4)

@@ -76,4 +76,9 @@ Enhanced in the server (rootfs/camera-stream/enhance.py), same recordings, befor
   person detector (RF-DETR nano 320), frames over 0.7:  91 -> 97 %, 50 -> 70 %, 85 -> 97 %
 The noise reduction of the ISP is not what makes the spots of colour: the same without it.
 
+Green shadows, front, fixed 1000 lines, gain 140. V against neutral at levels 25 to 50
+  colour table by hue of HP -19, neutral table -9; now it fades with the light: -8
+  Black is neutral at any gain. Bright areas have no green, so it is not white balance.
+  The green that stays changes with the screens of the room.
+
 Not tested: good light on the face.

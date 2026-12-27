@@ -6,8 +6,8 @@ cv2.setNumThreads(2)
 W,H=1280,720; R=cv2.resize; AR=cv2.INTER_AREA; k3=np.ones((3,3),np.uint8); E=cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(17,17))
 B=lambda x,s:cv2.GaussianBlur(x,(0,0),s)
 class Mejora:
-    def __init__(s,velo=.6,abre=.9,tinte=.65,memoria=.12):
-        s.velo,s.abre,s.tinte,s.mem=velo,abre,tinte,memoria; s.y=None; s.lib=None; s.k=None; s.t=None; s.mov=0
+    def __init__(s,velo=.6,abre=.9,tinte=.85,viveza=1.35,memoria=.12):
+        s.velo,s.abre,s.tinte,s.mem,s.viv=velo,abre,tinte,memoria,viveza; s.y=None; s.lib=None; s.k=None; s.t=None; s.mov=0
     def __call__(s,Y,U,V):
         w,h=W//8,H//8; f=Y.astype(np.float32); C=cv2.merge([U,V]).astype(np.float32)-128
         p=B(R(f,(w,h),interpolation=AR),.8)
@@ -31,10 +31,13 @@ class Mejora:
         G=g*255/(255-v)
         y=(x-R(v,(W,H)))*R(G,(W,H)); y-=np.maximum(y-215,0)*.35
         # color: sin manchas (en pequeno, respetando bordes), sin el tinte de cada zona, y apagado en lo oscuro
-        c=R(s.c,(W//8,H//8),interpolation=AR); c=np.dstack([B(cv2.bilateralFilter(c[:,:,i],0,30,3.5),1.2) for i in (0,1)])
-        n=((q>28)&(q<175)).astype(np.float32); N=B(n,12)+.08; t=np.dstack([B(c[:,:,i]*n,12)/N for i in (0,1)]); s.t=t if s.t is None else s.t*.92+t*.08
-        z=np.clip((e-4)/36,.15,1)*np.minimum(g,1.35); z=z*np.clip((250-q)/40,.2,1)
-        c=(c-s.t*s.tinte*n[:,:,None])*z[:,:,None]; c=R(c,(W//2,H//2),interpolation=cv2.INTER_LINEAR)+128
+        c=R(s.c,(W//4,H//4),interpolation=AR); c=np.dstack([cv2.bilateralFilter(c[:,:,i],7,24,2.5) for i in (0,1)])
+        # el tinte que se quita es solo el verde de las pantallas: madera y piel se quedan como estan
+        b=R(c,(w,h),interpolation=AR); n=((q>18)&(q<185)).astype(np.float32); N=B(n,9)+.08; t=-(b[:,:,0]*.62+b[:,:,1]*.78)
+        t=B(np.clip(t,0,30)*n,9)/N; s.t=t if s.t is None else s.t*.9+t*.1
+        a=s.t*s.tinte*n; b[:,:,0]=a*.62; b[:,:,1]=a*.78
+        z=np.clip((e-3)/24,.25,1)*np.minimum(g,1.35); z=z*np.clip((250-q)/40,.2,1)*s.viv; T=(W//4,H//4)
+        c=(c+R(b,T))*R(z,T)[:,:,None]; c=R(c,(W//2,H//2),interpolation=cv2.INTER_LINEAR)+128
         return cv2.convertScaleAbs(np.maximum(y,0)),cv2.convertScaleAbs(c[:,:,0]),cv2.convertScaleAbs(c[:,:,1])
 def planos(b):
     a=np.frombuffer(b,np.uint8); n=W*H; return a[:n].reshape(H,W),a[n:n*5//4].reshape(H//2,W//2),a[n*5//4:].reshape(H//2,W//2)
