@@ -1,0 +1,57 @@
+First sound of the HP ElitePad 900 G1 on Linux
+==============================================
+Date:    27 December 2026
+Machine: HP ElitePad 900 G1 (Atom Z2760), Debian 13 i386, Linux 7.3.4-elitepad
+Tools:   research/audio/lpe-dsp.py, research/audio/lpe-play.py
+Image:   realtek_fw_sst.bin from the Windows driver of the device (not included)
+
+What was heard
+--------------
+Three clean 1 kHz beeps on the built-in speakers, by a person with an ear next to
+the tablet. They are quiet on purpose: -24, -18 and -12 dBFS with the speaker
+volume at -12 dB. Nothing was recorded and no level was measured.
+
+That was with our working script, five runs out of five without errors.
+lpe-play.py is the same sequence and the same register values, cleaned up; the
+output below is from it.
+
+Output
+------
+$ lpe-play.py silent
+PMU sts 00000000 sss 00000000 00000000 00000000 00000000 | CSR 04830882 ISRX 00000000 IMRX 00000000 IPCX 00000121 IPCD 00000121
+14 blocks, 156684 words, copied in 0.21 s, 0 wrong
+    35.0 ms firmware running
+    38.4 ms stream open, result 0
+   112.2 ms codec set
+  1990.5 ms 381696 bytes read in 1.95 s, 39 periods
+  2057.4 ms codec back as it was: True, DSP in reset
+
+$ lpe-play.py tone
+PMU sts 00000000 sss 00000000 00000000 00000000 00000000 | CSR 04830882 ISRX 00000000 IMRX 00000000 IPCX 00000121 IPCD 00000121
+14 blocks, 156684 words, copied in 0.22 s, 0 wrong
+   425.7 ms firmware running
+   429.1 ms stream open, result 0
+   503.9 ms codec set
+  2381.0 ms 381696 bytes read in 1.95 s, 39 periods
+  2446.1 ms codec back as it was: True, DSP in reset
+
+381696 bytes in 1.95 s is 48 kHz, stereo, 16 bits, plus what the DSP reads ahead.
+
+What was missing
+----------------
+1. Somebody has to answer for the SCU. The firmware asks it for a clock change
+   (0xc2) when a stream opens and for the path to DDR (0xc0, 0xc1) all the time
+   while it plays. The SCU of this machine never answers. The CPU acknowledges the
+   requests and sends 0xc0 and 0xc1 back:
+     no acknowledge:            the DSP hangs while opening the stream
+     acknowledge only:          open and start succeed, 0 bytes read
+     acknowledge and send back: plays
+2. No master clock reaches the codec, although the SCU accepts the command that
+   should turn it on (0xe6). The codec PLL runs from the bit clock: 2.4 MHz to
+   24.576 MHz, as bytcr_rt5640.c does.
+
+Not done
+--------
+No ALSA driver, so programs have no sound. Not tried: headphones, microphone, high
+volume, long playback, suspend. The code polls from user space and is not a
+driver.

@@ -6,11 +6,42 @@ propio, cargado por MMIO). Sin el primero no hay sonido aunque el DSP arranque;
 sin el segundo no hay procesado de voz, pero el códec puede funcionar en
 `bypass` por I2S.
 
-## Estado a 27 de diciembre de 2026: el DSP arranca
+## Estado a 27 de diciembre de 2026: primer sonido
+
+Tres pitidos de 1 kHz por los altavoces de la tableta, oídos con el oído pegado
+a ella. Todo desde espacio de usuario con `research/audio/lpe-play.py`; salida en
+`results/audio-first-sound-2026-12-27.txt`. **Falta el driver ALSA**: los
+programas siguen sin sonido. Sin probar: auriculares, micrófono, volumen alto,
+reproducción larga y suspensión.
+
+Lo que faltaba, además de arrancar el DSP (sección siguiente):
+
+1. **Hacer de SCU.** El firmware le manda peticiones por `IPCLPESC` (SHIM
+   `0x70`) y en esta máquina el SCU no contesta nunca. Las atiende la CPU:
+   `ISRSC` (`0x48`) = 2 y `IPCLPESC = (v & 0x3FFFFFFF) | 0x40000000`.
+   - `0xC2` (`SET_LPECLK_REQ`) llega al abrir el canal. Sin acuse, el DSP se
+     duerme y no vuelve a contestar.
+   - `0xC0`/`0xC1` (`DDR_LINK_UP`/`DOWN`) llegan sin parar mientras suena. Además
+     del acuse hay que **devolver el mismo id** por `IPCSC` (`0x68`) con el bit 31,
+     esperar a que lo recoja y limpiar el bit 30. Sin eso, el canal arranca pero
+     no lee ni una muestra. SOF documenta este diálogo para Bay Trail
+     (`src/drivers/intel/pmc-ipc.c`, v1.3).
+2. **Abrir el canal** con los mensajes del driver SST de Android: `ALLOC` `0x20`
+   con `struct snd_sst_alloc_params`, `START` `0x30`, `DROP` `0x26`, `FREE` `0x21`.
+3. **Reloj del códec desde BCLK.** No le llega MCLK, aunque el SCU acepte la orden
+   de encenderlo (`0xE6`). SSP3 saca 2,4 MHz (50 pulsos por muestra a 48 kHz) y el
+   PLL del RT5640 los convierte en 24,576 MHz: `81=7f03`, `82=3000`, `80=5000`. Es
+   lo que hace `bytcr_rt5640.c` de mainline cuando no usa MCLK.
+4. **Ruta al altavoz**: DAC1 → mezclador estéreo → mezclador de altavoz → volumen →
+   clase D. Los valores están comentados en `speaker_on()`.
+
+Para el driver: el diálogo `DDR_LINK` se repite unas 40 veces por segundo mientras
+suena, así que hay que atenderlo siempre, no solo al abrir.
+
+## Arranque del DSP
 
 Medido en la tableta con `research/audio/lpe-dsp.py`; salida en
-`results/audio-dsp-2026-12-27.txt`. **Aún no hay sonido**: faltan el códec, el
-I2S y el driver ALSA.
+`results/audio-dsp-2026-12-27.txt`.
 
 1. PMU (`0xFF11D000`): escribir `ssc[0..3]` y después `pm_cmd = 0x201`. Contesta
    en menos de 1 ms. Es la orden que usan `clvpep.sys` y `intel-mid/pwr.c` de
@@ -28,9 +59,9 @@ I2S y el driver ALSA.
 
 No está aislado si la memoria responde por el paso 2, por el 3 o por los dos.
 
-**Dos conclusiones anteriores de este documento eran falsas**, y las dos venían
-de tener la memoria apagada: que la CPU no puede escribir la IRAM/DRAM y que hay
-que cargar el firmware por DMA. Lo que sigue se conserva como historial; donde
+**Tres conclusiones anteriores de este documento eran falsas.** Dos venían de
+tener la memoria apagada: que la CPU no puede escribir la IRAM/DRAM y que hay que
+cargar el firmware por DMA. La tercera: la orden `0xE6` al SCU sí termina. Lo que sigue se conserva como historial; donde
 contradiga a esta sección, vale esta.
 
 ## Inventario
