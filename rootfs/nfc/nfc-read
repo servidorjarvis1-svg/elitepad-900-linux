@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""nfc-read [seconds]: power up the kernel NFC reader and report cards. Plain generic netlink, no daemon.
+It never prints the whole card number, only the type and the last two bytes."""
+import os, socket, struct, sys, time
+S = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 16); S.bind((0, 0)); n = [0]
+TIPOS = {1: 'Jewel', 2: 'MIFARE', 3: 'FeliCa', 4: 'ISO14443-A', 5: 'NFC-DEP', 6: 'ISO14443-B', 7: 'ISO15693'}
+
+
+def at(t, d): d = d if isinstance(d, bytes) else struct.pack('<I', d); return struct.pack('<HH', 4 + len(d), t) + d + b'\0' * (-len(d) % 4)
+
+
+def lee_at(b):
+    d = {}
+    while len(b) >= 4:
+        l, t = struct.unpack_from('<HH', b)
+        if l < 4: break
+        d.setdefault(t & 0x3fff, []).append(b[4:l]); b = b[(l + 3) & ~3:]
+    return d
+
+
+def manda(f, c, a=b'', fl=5, v=1):
+    n[0] += 1; S.send(struct.pack('<IHHIIBBH', 20 + len(a), f, fl, n[0], 0, c, v, 0) + a); o = []
+    while True:
+        for t, c2, d, sec in mensajes(S.recv(65536)):
+            if sec != n[0]: cola.append((t, c2, d)); continue
+            if t == 2: e = struct.unpack_from('<i', d)[0]; return -e if e else o
+            if t == 3: return o
+            o.append((c2, lee_at(d)))
+
+
+def mensajes(b):
+    while len(b) >= 16:
+        l, t, _, sec, _ = struct.unpack_from('<IHHII', b)
+        if t in (2, 3): yield t, 0, b[16:l], sec
+        else: yield t, b[16], b[20:l], sec
+        b = b[(l + 3) & ~3:]
+
+
+cola = []; r = manda(16, 3, at(2, b'nfc\0'))[0][1]; F = struct.unpack('<H', r[1][0])[0]
+for g in lee_at(r[7][0]).values(): S.setsockopt(270, 1, struct.unpack('<I', lee_at(g[0])[2][0])[0])
+D = at(1, 0)
+
+
+def main(seg):
+    e = manda(F, 2, D); print('power up:', 'ok' if isinstance(e, list) else os.strerror(e), flush=True)
+    if not isinstance(e, list) and e != 114: return 1
+    def busca(): e = manda(F, 6, D + at(3, 0x7e)); return 'polling' if isinstance(e, list) else os.strerror(e)
+    print(busca(), flush=True); fin = time.time() + seg; S.settimeout(1)
+    while time.time() < fin:
+        try: L = cola[:] + [m[:3] for m in mensajes(S.recv(65536))]; cola.clear()
+        except TimeoutError: continue
+        for t, c, d in L:
+            if t != F or c != 9: continue
+            q = manda(F, 8, D, 0x305)
+            for _, a in q if isinstance(q, list) else []:
+                p = struct.unpack('<I', a[3][0])[0] if 3 in a else 0; u = a.get(7, [b''])[0]
+                print(time.strftime('%H:%M:%S'), 'CARD', '+'.join(x for k, x in TIPOS.items() if p >> k & 1) or hex(p), 'id of %d bytes, ends in %s' % (len(u), u[-2:].hex()), flush=True)
+            time.sleep(1); manda(F, 7, D); busca()
+    manda(F, 7, D); manda(F, 3, D); print('end', flush=True)
+
+
+sys.exit(main(float(sys.argv[1]) if len(sys.argv) > 1 else 60))

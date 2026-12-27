@@ -1,0 +1,11 @@
+NFC, 27 December 2026, kernel 7.3.4. ACPI NXP6011, I2C1 0x28, interrupt GPO0 33
+
+The _CRS lists GPO1 18 and then GPO1 15. Tried both as the enable pin, the other one low:
+  enable 18: no answer on the bus
+  enable 15, active high: the PN544 reset frame 05 f9 04 00 c3 e5 gets 03 e6 17 a7
+So the chip is a PN544 (HCI) and the pins are firmware, enable: the opposite of NXP5440.
+
+pn544_i2c with patch 0012: "nfc_en polarity : active high", nfc0
+power up: ok, polling, 113 interrupts, no errors
+
+Not tested: reading a card, start at boot.
