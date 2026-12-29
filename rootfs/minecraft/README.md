@@ -1,6 +1,6 @@
 # Minecraft Java 1.8.9 on the tablet
 
-It runs, slowly: 6 to 21 FPS in the world depending on the view
+It runs, slowly: 4 to 21 FPS in the world depending on the view
 ([`results/minecraft-2026-12-29.txt`](../../results/minecraft-2026-12-29.txt)). You need your own account with the game.
 
 - A 32-bit Java 8, for example the Zulu JRE for Linux i686.
@@ -14,3 +14,5 @@ LD_PRELOAD=$PWD/cursor.so portablemc start 1.8.9 -a -u YOUR_NAME --jvm /path/to/
 ```
 
 In the video settings: Fast graphics, render distance 4, no smooth lighting and no clouds. A smaller window helps too.
+Turn the camera off while you play: with it on the GPU runs at 200 MHz
+([`results/gpu-clock-2026-12-29.txt`](../../results/gpu-clock-2026-12-29.txt)).

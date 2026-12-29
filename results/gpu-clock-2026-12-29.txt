@@ -1,0 +1,44 @@
+The camera slows the GPU down - 29 December 2026
+HP ElitePad 900 G1 (Atom Z2760, SGX545), kernel 7.3.4, Mesa 26.2.5 from upstream dev abb31d2b plus #827.
+
+With the camera on, the GPU runs at 200 MHz. With the camera off, at up to 533 MHz.
+Our camera driver asks for it: clv_power_on() sets a "camera busy" bit in the P-Unit (0x72, bit 8), as Intel's driver
+does, against peaks of current. It goes away when the camera is turned off.
+
+How the clock was read, two ways that agree
+  PWRGT_STS of the P-Unit (tools/gpu-clock.py)     camera on: 91c00000, 200 MHz    camera off: 9113c000, 533 MHz
+  EVENT_TIMER of the SGX (0xacc), read from MMIO   camera on: 200 MHz              camera off: 532-533 MHz
+The meaning of the PWRGT_STS bits comes from Intel's gburst driver for Clover Trail+.
+On/off/on/off, with the CPU at 1.8 GHz: 200, 533, 200, 532. With the camera on, lowering the CPU from 1.8 GHz to
+600 MHz changes nothing, and the CPU never reported being too hot.
+
+1. sgx_perfmicro -c -s 3 -w 720 -h 480, frames a second, two rounds
+                   camera on        camera off
+  fill             361.1  371.3     502.3  500.7
+  fill-blend        96.0   95.9     142.1  142.4
+  tex              452.1  453.6     713.3  725.5
+  verts            179.5  178.7     261.4  260.0
+  rows              38.3   38.8      47.7   48.8
+  upload            84.4   85.6      98.0   98.0
+  busy-video       100.1  101.2     112.9  113.7
+  busy-atlas       110.0  103.9     141.9  139.6
+45 to 60 % more in fill-blend, tex and verts, not 2.7 times: something else limits them too, and it isn't known what.
+Turning the camera off also frees about half a CPU thread, which can help the upload rows.
+
+2. YouTube in Chromium, hardware decoder, mobile site, a video with 25 frames a second, two rounds
+                   camera on        camera off
+  360p shown       19.3   19.5      24.4   24.6 FPS
+  720p shown       18.5   18.4      22.7   23.2 FPS
+  CPU              89-93 %          84-88 %
+
+3. Minecraft Java 1.8.9, in the world by day, 1280x760, median of 16 s
+                   camera on        camera off
+  the same view    3.7              6.0 FPS      about 70000 vertices a frame in both, GPU 91-92 % busy
+  A second round isn't used: one side drew twice the vertices of the other.
+  Other views, camera off: ground 6.3, turning around 12.8, sky 12.7 FPS.
+  In the game the P-Unit gave 400 MHz, not 533. The reason is not known.
+
+So any number of this tablet taken with the camera streaming is from a GPU at 200 MHz. That is the case of
+youtube-2026-12-29.txt. For minecraft-2026-12-29.txt and browsers-video-2026-12-29.txt the clock was not read.
+
+Not tried: the camera on without that bit. The battery of this tablet is dead, so a peak of current could turn it off.

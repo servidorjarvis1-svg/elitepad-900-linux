@@ -1,7 +1,8 @@
 YouTube in Chromium with the hardware video decoder - 29 December 2026
 HP ElitePad 900 G1 (Atom Z2760, 2 GB), Debian 13 i386, kernel 7.3.4, X11 1280x800 on simpledrm, Chromium 150.
 Mesa 26.2.5 from upstream dev abb31d2b plus #827, msvdx.ko and VA driver with #853-#856 and
-rootfs/youtube/0001-va-report-surface-size.patch. The front camera was streaming all the time (about half a CPU thread).
+rootfs/youtube/0001-va-report-surface-size.patch. The front camera was streaming all the time (about half a CPU thread),
+so the GPU was at 200 MHz: see gpu-clock-2026-12-29.txt.
 
 1. The same YouTube video, desktop site, H.264. "Seen" is what Chromium counts as not dropped.
                                    seen FPS     speed    CPU

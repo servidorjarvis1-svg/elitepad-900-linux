@@ -26,3 +26,9 @@ says "Hardware accelerated" even when it isn't.
 
 Don't turn vsync off to go faster (`--disable-gpu-vsync --disable-frame-rate-limit`): Chromium then counts 30 FPS and only 4
 reach the screen.
+
+Turn the camera off while you watch. With it on the GPU runs at 200 MHz instead of up to 533, and the same video goes from
+24 to 19 FPS at 360p: [`results/gpu-clock-2026-12-29.txt`](../../results/gpu-clock-2026-12-29.txt).
+
+The window manager must not be compositing (`xfwm4 --compositor=off`). With it on, Chromium finds no EGL config here ("No
+suitable EGL configs found") and draws and decodes on the CPU.

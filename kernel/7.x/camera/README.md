@@ -77,3 +77,6 @@ make -C /path/to/linux ARCH=i386 M=$PWD modules
 - Tested only indoors with little light. The focus finds a clear maximum, but nobody has
   looked at a well lit picture of the rear camera yet.
 - Suspend while streaming has not been tested.
+
+While the camera is on, the driver sets the "camera busy" bit of the P-Unit, as Intel's does, and the GPU drops to 200 MHz:
+[`results/gpu-clock-2026-12-29.txt`](../../../results/gpu-clock-2026-12-29.txt).
