@@ -1,0 +1,44 @@
+Minecraft Java 1.8.9 on the SGX545 - 29 December 2026
+HP ElitePad 900 G1 (Atom Z2760, 2 GB), Debian 13 i386, kernel 7.3.4, X11 1280x800 on simpledrm.
+Mesa 26.2.5 from upstream dev abb31d2b plus #827 (libgallium md5 bd8011c6), powervr_sgx highmem=1.
+Zulu JRE 8 (32-bit), -Xmx768M, unmodified game, no OptiFine. FPS and counts from SGX_DEBUG=stats.
+The wall panel (Chromium) was closed. The front camera was streaming during part of the runs.
+
+It starts, logs in, creates a world and plays. No drawing errors seen in the screenshots,
+but several of them are at night. About 800 MB of RAM stay available with a world open.
+
+In the world, one place, median of 14 s per row (night, render distance 4, Fast graphics,
+no smooth lighting, no clouds, minimal particles)
+  window      what                          FPS    draws  vertices  GPU busy
+  1280x760    loaded view                    5.9     338   308680    94 %
+  640x380     the same view                 10.2     338   308680    93 %
+  1280x760    another view, less terrain    12.7     153   100738    89 %
+  1280x760    looking up, mostly sky        20.9      89     7944    80 %
+Both the geometry and the size of the window count. The game thread used about 27 % of one CPU
+thread in the loaded view, so there the GPU is the limit.
+
+With the game's default graphics settings: 6-7 FPS once the terrain had loaded, another view.
+
+The title screen: 2.7 FPS at 1280x760, one 2.2 s window of SGX_DEBUG=stats
+  renders      108 for 6 frames, 18 a frame, all from target switches
+  slot wait    1801 ms of 2213
+  thread CPU   410 ms of 2213
+  draws        675 a frame, 2756 vertices a frame
+The animated background is drawn and blurred through many small renders, and the driver spends
+the time waiting for a free render slot. The world list, without that background, ran at about
+25 FPS.
+
+Not measured: useVbo, fboEnable off, OptiFine, other versions.
+
+Starting it on 32 bits
+  1.8.9 brings 32-bit natives (LWJGL 2). 1.16.5 uses LWJGL 3, whose Linux natives are 64-bit
+  only, so it does not start here without building them.
+  LWJGL 2 crashes when it opens the window (BadValue on CreatePixmap, then BadPixmap):
+  XQueryBestCursor returns 0x0 on this X server (modesetting on simpledrm, no hardware cursor),
+  and the game makes its blank cursor with that size. rootfs/minecraft/cursor.c works around it
+  for one program.
+  portablemc 5.0.6 has a 32-bit build and logs in with a device code.
+
+The screen stopped answering once for about four minutes while a script was clicking in the
+menus: X only served the game until it was closed. The GPU was fine (no resets). It did not
+happen in normal play, and the cause is not known.

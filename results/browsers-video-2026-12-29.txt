@@ -1,0 +1,35 @@
+Browsers and video decoder on the SGX545 tablet - 29 December 2026
+HP ElitePad 900 G1, Debian 13 i386, kernel 7.3.4, X11, 1280x720 window.
+
+1. Browsers
+Mesa from upstream dev 2dec089a (libgallium md5 d8f37997). Median of three runs.
+Scrolling is a long page of cards; the video is H.264 720p at 30 fps.
+                                     scroll FPS  worst frame  WebGL 2 FPS  video FPS shown
+  Chromium 150, GPU raster              38.4        83 ms        30.5         24.6
+  Chromium 150, CPU raster              38.8        83 ms        31.1         23.8
+  Chromium 150, --disable-gpu           16.8       133 ms        off          28.8
+  Firefox ESR 153, default              30.1       917 ms        10.2          8.1
+  Firefox ESR 153, gfx.webrender.all    12.5      3150 ms        not measured  3.6
+No drawing errors in the screenshots and no GPU errors in the kernel log.
+Firefox draws pages on the CPU by default: its blocklist takes the GPU for an old Intel one.
+Reported in https://github.com/The1TrueJoe/powervr_sgx/issues/635
+
+2. Video decoder (MSVDX): fixes sent upstream, all four open on this date
+"Before" is the driver without the fix of that row. Failures marked (forced) come from a test
+build that forces them.
+                                                              before      after
+  #853 Firefox falls back to the CPU: `make reopen`           fails 3/3   passes 3/3
+       CPU use during the video, Firefox with the GPU         72-87 %     34-40 %
+  #854 ffmpeg hangs for good                                  2 of 14     0 of 80
+       writes into freed memory after a timeout (forced)      3 of 13     0 of 44
+       "core not idle" warnings at a reset (forced)           2 in 27     0 in 48
+  #855 closing one VADisplay breaks another                   fails 3/3   passes 3/3
+  #856 waits that return 0 after a failed job (forced)        132         0
+       reset without the core going idle, page fault (forced) 15 of 16    0 of 8
+
+With all of them: 40 of 40 videos match software decoding, 8 of 8 rounds with two at once, and
+10 of 10 module removals right after killing a decode.
+
+The fix for Firefox saves CPU but does not make its playback smoother: still 3-4 FPS shown.
+A single "decode timed out" seen with the first fix alone has no known cause; it has not come back.
+Not run: lockdep.
