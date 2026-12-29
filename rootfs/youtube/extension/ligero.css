@@ -1,0 +1,17 @@
+/* Clipping the video to rounded corners costs one more pass per frame on this GPU. */
+#player, #player-container, #player-container-inner, #player-container-outer, #ytd-player, #movie_player,
+#full-bleed-container, #container.ytd-player, .html5-video-player, .html5-video-container, .html5-main-video, video,
+.player-container, #player-container-id, .player-size {
+  border-radius: 0 !important;
+  clip-path: none !important;
+  mask: none !important;
+  -webkit-mask-image: none !important;
+}
+/* the glow around the video, gradients and blurs */
+#cinematics, #cinematics-container, .ytp-gradient-top, .ytp-gradient-bottom { display: none !important; }
+* { backdrop-filter: none !important; }
+/* no layout for what is off the screen */
+ytd-comments, ytd-compact-video-renderer, yt-lockup-view-model, ytd-rich-item-renderer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
+}

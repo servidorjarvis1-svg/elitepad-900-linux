@@ -1,0 +1,45 @@
+YouTube in Chromium with the hardware video decoder - 29 December 2026
+HP ElitePad 900 G1 (Atom Z2760, 2 GB), Debian 13 i386, kernel 7.3.4, X11 1280x800 on simpledrm, Chromium 150.
+Mesa 26.2.5 from upstream dev abb31d2b plus #827, msvdx.ko and VA driver with #853-#856 and
+rootfs/youtube/0001-va-report-surface-size.patch. The front camera was streaming all the time (about half a CPU thread).
+
+1. The same YouTube video, desktop site, H.264. "Seen" is what Chromium counts as not dropped.
+                                   seen FPS     speed    CPU
+  720p, CPU decoding               6.7-7.5      0.82x    94-95 %
+  720p, hardware decoder           16.9         1.00x    63 %
+  360p, CPU decoding               12.4-12.8    1.00x    61 %
+  360p, hardware decoder           17.5         1.00x    55 %
+  (the video has 25 frames a second; VP9 480p, what YouTube sends by default: 9.0, 94 %)
+
+2. A local 720p30 H.264 file in a page like the player, 873x491 on screen
+                                   seen FPS   on the screen   CPU    GPU: Chromium + X
+  CPU decoding                     14.4       13.8            85 %   53 + 19 %
+  hardware decoder                 25.5       24.4            45 %   61 + 31 %
+  the same, rounded corners        18.7       18.0            38 %   73 + 22 %
+  --force-color-profile=srgb       25.7       not measured    44 %   61 + 32 %
+  --ui-disable-partial-swap        25.5       not measured    44 %   61 + 31 %
+  no vsync, no frame rate limit    29.9        4.1            34 %   10 +  5 %
+"On the screen" counts the different pictures read back from X in a small area, 18-29 samples a second except in the
+last row, so it can miss some. The last row shows why Chromium's own count is not enough.
+With the decoder doing the video, the GPU is the limit.
+
+3. Loading the page, from an empty window, one run each
+                                   page ready (DOM)   settled   elements
+  desktop site                     26 s               138 s     4350
+  mobile site                       9 s                58 s     1653
+"Settled" is the first time the CPU stays under 62 % for about 9 s with the video started. The mobile site needs a tap
+to start; the script tapped it.
+
+4. All together: mobile site, extension, 360p, a 24 FPS video
+  seen 20.8-21.3 FPS, on the screen 20.6
+
+5. Largest picture the decoder does (generated H.264 clips, every frame compared with software decoding)
+  match      1080x1920 1088x1920 1200x1920 1920x1088 1920x1200 1920x1920 2048x1152 2048x2048 720x1280
+             64x64 48x48 32x32 16x16
+  wrong,     2064x1088 2560x1440 1080x2400 1088x2560 2048x2304 720x3840 1920x4096
+  no error
+So the limit is 2048x2048, and the patched driver says so. With it ffmpeg goes back to software for the larger ones, and
+the six repeated (all but 2560x1440) come out right.
+Parts 1 to 4 ran with an earlier version of the patch that said 1920x1088; nothing else differs for those videos.
+
+No GPU process crashes and no kernel errors in the runs with all the pieces. Not tested: long sessions, seeking a lot.

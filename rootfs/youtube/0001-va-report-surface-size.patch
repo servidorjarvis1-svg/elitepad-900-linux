@@ -1,0 +1,62 @@
+From 21f6868a9e8bc7c0723a2a4f5b0ffaadb4d2a278 Mon Sep 17 00:00:00 2001
+From: servidorjarvis1-svg <servidorjarvis1-svg@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 19:53:00 +0100
+Subject: [PATCH] video/clovertrail: report the largest and smallest surface
+
+vaQuerySurfaceAttributes() gave no size limits, and Chromium drops a VA
+driver without a maximum ("Empty codec maximum resolution").
+
+Report 2048x2048. Up to there the decoded pictures match software
+decoding, portrait included. 2064x1088, 1080x2400 and larger decode
+without an error but come out wrong; with the limit, ffmpeg refuses the
+hardware decoder for them.
+
+Also free the list when the caller's is too short.
+
+Signed-off-by: servidorjarvis1-svg <servidorjarvis1-svg@users.noreply.github.com>
+---
+ video/clovertrail/src/psb_drv_video.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/video/clovertrail/src/psb_drv_video.c b/video/clovertrail/src/psb_drv_video.c
+index 3db8da2b..12fd8f72 100755
+--- a/video/clovertrail/src/psb_drv_video.c
++++ b/video/clovertrail/src/psb_drv_video.c
+@@ -2925,7 +2925,26 @@ VAStatus psb_QuerySurfaceAttributes(VADriverContextP ctx,
+ 
+     //modules have speical formats to support
+     if (obj_config->entrypoint == VAEntrypointVLD) { /* decode */
++#ifdef PSB_PORT_PC
++        /*
++         * PORT: measured on Clover Trail. Up to 2048x2048 the pictures match software
++         * decoding; one macroblock wider, or 2304 tall, and they come out wrong with no error.
++         * Chromium drops a driver that gives no maximum.
++         */
++        static const struct { VASurfaceAttribType type; int value; } limits[] = {
++            { VASurfaceAttribMinWidth, 16 },
++            { VASurfaceAttribMinHeight, 16 },
++            { VASurfaceAttribMaxWidth, 2048 },
++            { VASurfaceAttribMaxHeight, 2048 },
++        };
+ 
++        for (unsigned int k = 0; k < sizeof(limits) / sizeof(limits[0]); k++, i++) {
++            attribs[i].type = limits[k].type;
++            attribs[i].value.type = VAGenericValueTypeInteger;
++            attribs[i].flags = VA_SURFACE_ATTRIB_GETTABLE;
++            attribs[i].value.value.i = limits[k].value;
++        }
++#endif
+     } else if (obj_config->entrypoint == VAEntrypointEncSlice ||  /* encode */
+                    obj_config->entrypoint == VAEntrypointEncPicture) {
+     #ifdef PSBVIDEO_MFLD
+@@ -2944,6 +2963,7 @@ VAStatus psb_QuerySurfaceAttributes(VADriverContextP ctx,
+ 
+     if (i > *num_attribs) {
+         *num_attribs = i;
++        free(attribs);
+         return VA_STATUS_ERROR_MAX_NUM_EXCEEDED;
+     }
+ 
+-- 
+2.47.3
+

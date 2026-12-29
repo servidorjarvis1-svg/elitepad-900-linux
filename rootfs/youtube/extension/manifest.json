@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Light YouTube",
+  "version": "1.1",
+  "description": "Asks YouTube for H.264 at up to 30 fps, which the tablet decodes in hardware, and removes effects that cost GPU time.",
+  "content_scripts": [{
+    "matches": ["https://*.youtube.com/*", "https://*.youtube-nocookie.com/*"],
+    "js": ["solo.js"],
+    "run_at": "document_start",
+    "world": "MAIN",
+    "all_frames": true
+  }, {
+    "matches": ["https://*.youtube.com/*", "https://*.youtube-nocookie.com/*"],
+    "css": ["ligero.css"],
+    "run_at": "document_start",
+    "all_frames": true
+  }]
+}
